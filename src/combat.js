@@ -30,7 +30,7 @@ export const classes = {
     power: 2,
     kit: 'Crossbow & dagger',
     skill: 'Frost lance',
-    tip: 'Fire an ice shard that roots on impact and reloads your bow. Sidestep or guard to resist.',
+    tip: 'Shoot before they close. Frost lance roots your target and reloads your bow. Use your dagger up close.',
     speed: 3.45,
     reach: 1.43,
     wind: 0.32,
@@ -48,9 +48,9 @@ export const classes = {
   },
   q: {
     power: 4,
-    kit: 'Starblade & astral fire',
+    kit: 'Astral fire & starblade',
     skill: 'Veil step',
-    tip: 'Blink and strike to pierce a guard. Hold Strike at range to cast astral fire.',
+    tip: 'Cast astral fire at any distance. Blink with Veil step to recharge and pierce a guard. Your blade blocks.',
     speed: 3.75,
     reach: 2.28,
     wind: 0.34,
@@ -66,6 +66,12 @@ export const classes = {
     wind: 0.38,
     guard: 73,
   },
+}
+export const ranged = (t) => t === 'b' || t === 'q'
+export function primaryAttack(f, dist) {
+  if (f.t === 'q') return 'astral'
+  if (f.t === 'b') return dist > 1.52 ? 'bolt' : 'dagger'
+  return 'melee'
 }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -132,6 +138,11 @@ export class Duel {
       support(g.board, g.pending, g.turn),
     )
     const other = fighter(g.board[to], 0, 0, a, support(g.board, g.pending, side(g.board[to])))
+    // Leave a clear lane across the contested square for an opening volley.
+    if (ranged(first.t) || ranged(other.t)) {
+      other.x = -first.x
+      other.z = -first.z
+    }
     this.attacking = g.player === g.turn
     this.me = this.attacking ? first : other
     this.foe = this.attacking ? other : first
@@ -143,7 +154,7 @@ export class Duel {
     this.stats = { hits: 0, parries: 0, combo: 0, blocks: 0, skills: 0 }
     this.level = g.level
     this.notify = notify
-    this.brain = { think: 0.58, wait: 1.75, strafe: 1 }
+    this.brain = { think: 0.32, wait: ranged(this.foe.t) ? 0.52 : 1.28, strafe: 1, pace: 0 }
     this.bolts = []
   }
   look(x, y) {
@@ -197,6 +208,7 @@ export class Duel {
     f.dir += turn
     ai.think -= dt
     ai.wait -= dt
+    ai.pace -= dt
     const output = { ...ai.walk }
     // A repeated attack is easier to read. Punish predictable patterns,
     // but leave gaps for a feint, a delayed attack or a change of height.
@@ -207,22 +219,46 @@ export class Duel {
     if (f.counter) ai.wait = 0
     f.pitch = p.low ? Math.atan2(-0.55, Math.max(1, dist)) : -0.12
     ai.think = 0.11 + (2 - l) * 0.069 + Math.random() * 0.08
-    if (Math.random() < 0.24) ai.strafe *= -1
-    const cast = f.t === 'q' && !f.load && dist > 2.75 && !f.pierce
-    const far = (f.t === 'b' && !f.load) || cast,
-      reach = far ? 8 : f.stats.reach
+    // Commit to a flank for several steps. Marksmen seek space between shots,
+    // while a blade fighter can rush a reload or circle a raised guard.
+    if (ai.pace <= 0) {
+      ai.pace = 0.55 + Math.random() * 0.85
+      if (Math.random() < 0.65) ai.strafe *= -1
+      ai.flank = 0.24 + Math.random() * 0.54
+    }
+    const attack = primaryAttack(f, dist)
+    const shooting = attack === 'bolt' || attack === 'astral'
+    const reach = shooting ? 11 : f.stats.reach
     const threatened = (p.attack || p.buff || p.pierce) && dist < 3.25
-    const incoming = p.attack && ['bolt', 'frost', 'astral'].includes(p.attack.kind) && dist < 6
+    const incoming = p.attack && ['bolt', 'frost', 'astral'].includes(p.attack.kind)
+    // Hold a chosen defense through the flight, even after the caster lowers
+    // their arm. A late read still leaves time to dodge a distant projectile.
+    const projectile = this.bolts.find((b) => b.owner === p && !b.help)
+    if (projectile && projectile.defend == null) {
+      projectile.defend = !projectile.pierce && (f.guard || Math.random() < 0.12 + l * 0.18)
+    }
+    const retreat = ranged(f.t) && dist < 3.5 && !f.counter
     const guard = !!(
-      (threatened || incoming) &&
       !f.counter &&
-      Math.random() < 0.21 + 0.24 * l + (read ? 0.29 : 0) + (incoming && f.t === 'r' ? 0.28 : 0) &&
-      f.energy > 16
+      f.energy > 16 &&
+      (projectile?.defend ||
+        ((threatened || incoming) &&
+          Math.random() < 0.21 + 0.24 * l + (read ? 0.29 : 0) + (incoming && f.t === 'r' ? 0.28 : 0)))
     )
     if (guard && read && p.attack.cut === 'low') f.pitch = -0.4
     ai.walk = {
-      forward: dist > reach * 0.85 ? 1 : far && dist < 3 ? -1 : dist < 1.25 ? -0.45 : 0,
-      right: (dist > 3 ? 0.17 : 0.36) * ai.strafe,
+      forward: retreat
+        ? -0.68
+        : dist > reach * 0.9
+          ? 1
+          : shooting
+            ? dist > 5.8
+              ? 0.38
+              : 0
+            : dist < 1.25
+              ? -0.55
+              : 0.12,
+      right: ai.strafe * (dist > 3 && !shooting ? 0.13 : ai.flank),
       guard,
     }
     if (
@@ -236,23 +272,51 @@ export class Duel {
     }
     if (ai.wait <= 0 && !guard && !f.stun && !f.recover && !f.attack) {
       if (f.assist >= 0 && this.time < duration - 4) output.call = true
-      if (!f.counter && !f.cool && Math.random() < 0.2 + l * 0.08 && dist < 3.6) {
+      if (f.t === 'q' && !f.cool && dist < 2.5 && f.load) {
+        output.skill = true
+        ai.walk.forward = -0.5
+        ai.walk.right = ai.strafe
+        ai.wait = 0.38
+      } else if (f.t === 'b' && f.load && !f.cool && dist > 2.2) {
+        output.skill = true
+        ai.wait = 0.74
+      } else if (
+        !f.counter &&
+        !f.cool &&
+        Math.random() < 0.2 + l * 0.08 &&
+        dist < (f.t === 'n' ? 4.3 : 3.6)
+      ) {
         output.skill = true
         ai.wait = 'kpr'.includes(f.t) ? 1.1 : 0.85
-      } else if (dist < reach + 0.08 && Math.abs(angle(bearing(f, p) - f.dir)) < 0.58) {
-        output.strike = cast || Math.random() < 0.25 ? 1 : 0.15
+      } else if (
+        (!shooting || !f.load) &&
+        dist < reach + 0.08 &&
+        Math.abs(angle(bearing(f, p) - f.dir)) < 0.58
+      ) {
+        output.strike = Math.random() < 0.25 ? 1 : 0.15
         output.cut =
           p.guard && l > 0 && Math.random() < 0.55
             ? 'low'
             : ['left', 'right', 'thrust', 'over'][Math.floor(Math.random() * 4)]
-        ai.wait = 2.55 - 0.38 * l + Math.random() * 0.48
+        ai.wait = 1.82 - 0.24 * l + Math.random() * 0.97
       }
     }
     if (f.reset && dist < 3.25 && !f.burning) {
       ai.walk.forward = -0.86
       ai.walk.right *= 0.6
     }
-    if (threatened && !guard && !f.counter && Math.random() < 0.12 * l) output.dodge = true
+    if (
+      incoming &&
+      !guard &&
+      !f.attack &&
+      !f.evade &&
+      p.attack.elapsed > 0.16 &&
+      Math.random() < 0.12 * l
+    ) {
+      ai.walk.forward = 0
+      ai.walk.right = ai.strafe
+      output.dodge = true
+    } else if (threatened && !guard && !f.counter && Math.random() < 0.12 * l) output.dodge = true
     return Object.assign(output, ai.walk)
   }
   slide(f, a, d) {
@@ -341,7 +405,7 @@ export class Duel {
       this.notify('exhaust', f)
       return
     }
-    if (free && !f.ice && f.dodgeBuffer && !f.evade && f.energy >= 19) {
+    if (canDefend && !f.ice && f.dodgeBuffer && !f.evade && f.energy >= 19) {
       f.dodgeBuffer = 0
       f.guard = false
       f.energy -= 18
@@ -365,6 +429,7 @@ export class Duel {
       if (f.t === 'q') {
         f.ice = 0
         f.phase = 0.16
+        f.load = 0
         f.pierce = 1.14
         f.dash = 0.135
         f.moveDir = f.dir - Math.atan2(c.right || 0, c.forward || 0)
@@ -381,21 +446,23 @@ export class Duel {
     } else if (free && !f.dash && c.strike && f.buffer && !f.guard && f.energy > 14) {
       f.buffer = 0
       f.buff = 0
-      const bow = f.t === 'b' && distance(f, o) > 1.52
-      if (bow && f.load) {
+      const attack = primaryAttack(f, distance(f, o))
+      const bow = attack === 'bolt'
+      const cast = attack === 'astral'
+      if ((bow || cast) && f.load) {
         if (f === this.me) this.notify('reload', f)
       } else {
         const heavy = c.strike >= 0.36
-        const cast = f.t === 'q' && heavy && distance(f, o) > 2.75 && !f.load && !f.pierce
         f.energy -= heavy ? 31 : 20
         const cut = c.cut || (f.t === 'p' || f.t === 'b' ? 'thrust' : f.combo % 2 ? 'left' : 'right')
         const fast = f.counter ? 0.61 : f.combo ? 0.92 : 1
         this.start(
           f,
           cast ? 'astral' : bow ? 'bolt' : heavy ? 'heavy' : 'light',
-          cast ? 0.83 : (f.stats.wind * 1.32 + (heavy ? 0.18 : 0)) * fast,
-          cut,
+          cast ? (heavy ? 0.66 : 0.32) * fast : (f.stats.wind * 1.16 + (heavy ? 0.18 : 0)) * fast,
+          cast || bow ? 'thrust' : cut,
         )
+        f.attack.heavy = heavy
         const pattern = (c.cut || 'tap') + (heavy ? 'heavy' : 'light')
         f.attack.predictable = pattern === f.pattern && f.patternTime - this.time < 1.88
         if (f.attack.predictable && f === this.me)
@@ -410,7 +477,8 @@ export class Duel {
       const speed =
         (f === this.me ? 0.98 : 0.82) *
         f.stats.speed *
-        (f.attack ? 0.57 : f.low ? 0.48 : f.guard ? 0.62 : f.buff ? 0.22 : 1)
+        (f.attack ? 0.57 : f.low ? 0.48 : f.guard ? 0.62 : f.buff ? 0.22 : 1) *
+        (f.counter && c.forward > 0 ? 1.35 : 1)
       f.walking = Math.min(1, Math.hypot(c.forward || 0, c.right || 0))
       this.slide(f, f.dir - Math.atan2(c.right || 0, c.forward || 0), speed * dt * f.walking)
       f.step += speed * dt * 3.45
@@ -435,9 +503,10 @@ export class Duel {
       if (f.attack.elapsed >= f.attack.wind) {
         const kind = f.attack.kind
         f.attack = null
-        f.recover = kind === 'heavy' ? 0.88 : attack.contact ? 0.77 : 0.64
+        f.recover = kind === 'heavy' ? 0.78 : attack.contact ? 0.62 : 0.5
         if (kind === 'skill' && f.t === 'r' && f.counter) f.recover = 0.26
         if (['bolt', 'frost', 'astral'].includes(kind)) {
+          f.recover = 0.39
           this.bolts.push({
             x: f.x,
             z: f.z,
@@ -445,13 +514,18 @@ export class Duel {
             dir: f.dir,
             delay: 0,
             owner: f,
-            pitch: f.pitch,
+            pitch:
+              f === this.foe || (c.assist && !c.activeLook)
+                ? Math.atan2(o.low ? -0.58 : -0.12, distance(f, o))
+                : f.pitch,
+            pierce: attack.pierce,
+            heavy: attack.heavy,
             frost: kind === 'frost',
             astral: kind === 'astral',
           })
-          if (kind === 'bolt') f.load = 2.12
-          if (kind === 'astral') f.load = 3.2
-          this.notify('bow', f)
+          if (kind === 'bolt') f.load = 1.46
+          if (kind === 'astral') f.load = 0.94
+          this.notify(kind === 'astral' ? 'cast' : 'bow', f)
         } else if (!attack.contact) this.notify('miss', f)
       }
     }
@@ -463,7 +537,7 @@ export class Duel {
     f.attack = { kind, wind, cut, elapsed: 0, prev: 0, pierce: !!f.pierce }
     f.pierce = 0
     f.last = kind
-    this.notify(kind === 'astral' ? 'cast' : 'swing', f)
+    this.notify('swing', f)
   }
   // Sweep the weapon through the last part of the wind-up. Every sample
   // forms a 3D line segment, tested against the opponent's body cylinder.
@@ -521,15 +595,21 @@ export class Duel {
         return
       }
       if (o === this.me) this.stats.blocks++
+      // Step into a blocked shot while the shooter is reloading. No forced
+      // displacement, and a piercing spell still beats the guard.
+      if (opts.projectile && !opts.stagger && !ranged(o.t)) {
+        o.counter = 1.4
+        o.evade = 0
+      }
       const pressure = f.stats.power * 3
-      o.energy -= (opts.heavy || opts.stagger ? 47 : 17) + pressure
+      o.energy -= (opts.heavy || opts.stagger ? 47 : opts.projectile ? 10 : 17) + pressure
       if (o.energy <= 0) {
         o.guard = false
         o.stun = 0.85
         o.energy = 12
         this.notify('break', o)
       } else this.notify('block', o)
-      this.slide(o, source, -0.26)
+      if (!opts.projectile) this.slide(o, source, -0.26)
       return
     }
     if (opts.frost) {
@@ -553,8 +633,8 @@ export class Duel {
     f.chain = 2.1
     o.combo = 0
     o.chain = 0
-    o.ward = 1.14
-    this.foe.reset = 0.95
+    o.ward = 1.02
+    this.foe.reset = o === this.foe ? 0.62 : 0.32
     if (f === this.me) {
       this.stats.hits++
       this.stats.combo = Math.max(f.combo, this.stats.combo)
@@ -580,7 +660,7 @@ export class Duel {
       if (b.delay <= 0) this.notify('bow', b.owner)
       return
     }
-    const step = dt * (b.frost ? 9 : b.astral ? 8 : b.help ? 13 : 11)
+    const step = dt * (b.frost ? 14 : b.astral ? 11 : b.help ? 13 : 15)
     b.x += Math.sin(b.dir) * step
     b.z += Math.cos(b.dir) * step
     b.y += Math.tan(b.pitch || 0) * step
@@ -591,6 +671,8 @@ export class Duel {
           stagger: b.help,
           frost: b.frost,
           projectile: true,
+          breakGuard: b.pierce,
+          heavy: b.heavy,
           height: b.y,
         })
         b.end = true

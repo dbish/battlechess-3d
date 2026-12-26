@@ -1,15 +1,16 @@
 import * as T from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { group, box, tube, batch, actor, hands, sentry } from './armor.js'
-import { castle, atmosphere, emberMap } from './castle.js'
+import { castle, atmosphere } from './castle.js'
 import { wetPaving } from './reflections.js'
 import { realms } from './modes.js'
 import { wilderness, sky, effects } from './realms.js'
+import { loc } from './scout.js'
+import { stands, audience } from './crowd.js'
 import { rank, file, side } from './rules.js'
 
 const pi = Math.PI,
   asset = '/assets/'
-const loc = (i) => [(file(i) - 3.5) * 8, (rank(i) - 3.5) * 8]
 function surface(color, metalness, roughness, map, normalMap, strength = 1) {
   const mat = new T.MeshStandardMaterial({
     color,
@@ -85,84 +86,7 @@ function buildYard(scene, tex, game) {
         tile.rotation.y = (j % 4) * pi * 0.5
       }
   }
-  // In the high camera, cut away the roofs and expose the stone plinth.
-  const footing = surface(0x54463a, 0.06, 0.9, tex.brick)
-  const edging = surface(0xd99c47, 0.56, 0.55)
-  const oak = surface(0x382625, 0.02, 0.84, tex.oak)
-  const steps = surface(0xa28e78, 0.13, 0.87, tex.brick)
-  const bronze = surface(0x775741, 0.53, 0.54, tex.iron)
-  const fire = new T.MeshBasicMaterial({
-    color: realm === 'ice' ? 0xb6ecff : 0xffb65d,
-    toneMapped: false,
-  })
-  const radiance = new T.MeshBasicMaterial({
-    color: realm === 'ice' ? 0x44ceff : 0xff7728,
-    map: emberMap(),
-    transparent: true,
-    blending: T.AdditiveBlending,
-    depthWrite: false,
-    opacity: 0.85,
-  })
-  radiance.userData.glow = true
-  for (const m of [footing, edging, oak, steps, bronze, fire, radiance]) m.userData.plinth = true
-  if (rim) rim.userData.rift = true
-  box(block, footing, 0, -1.95, 0, 520, 1, 520)
-  box(block, oak, 0, -0.77, 0, size + 3.4, 1.4, size + 3.4)
-  for (let j = 0; j < 4; j++) {
-    const edge = group(block)
-    edge.rotation.y = (j * pi) / 2
-    // The camera looks through the high curtain wall onto the lower
-    // courses, stairs and lit braziers outside the playable squares.
-    for (let i = 0; i < 4; i++) {
-      const run = size + 5 + 2 * i
-      box(edge, i === 0 ? steps : footing, 0, -0.59 - i * 0.25, size / 2 + 2.4 + i, run, 0.46, 0.984)
-    }
-    const radius = size / 2 + 9
-    for (let j = -2; j <= 2; j++) {
-      const base = group(edge, (radius * j) / 2, -1.24, radius)
-      if (j < 2) {
-        for (let n = 0; n < 3; n++) {
-          const pos = ((n + 0.5) * radius) / 6
-          box(base, steps, pos, 0.46, 0, radius / 6 - 0.08, 0.94, 2.56)
-          box(base, footing, pos, 1.13, 0, radius / 6 - 0.04, 0.46, 2.81)
-        }
-      }
-      if (j === 2) continue
-      for (const [y, r, h] of [
-        [0.21, 3, 0.76],
-        [0.84, 2.63, 0.54],
-        [1.93, 2.13, 1.74],
-        [2.98, 2.57, 0.41],
-      ])
-        tube(base, steps, 0, y, 0, r, r, h, 8)
-      tube(base, bronze, 0, 3.74, 0, 1.91, 1.15, 1.17, 12)
-      tube(base, fire, 0, 4.43, 0, 1.39, 1.68, 0.28, 12)
-      for (let k = 0; k < 9; k++) {
-        const ang = (k * 2 * pi) / 9
-        tube(
-          base,
-          fire,
-          Math.cos(ang) * 0.85,
-          4.83,
-          Math.sin(ang) * 0.85,
-          0,
-          0.56,
-          1.6 + Math.sin(k) * 0.71,
-          5,
-        )
-      }
-      const halo = new T.Mesh(new T.PlaneGeometry(18, 18), radiance)
-      halo.rotation.x = -pi / 2
-      halo.position.y = 6.03
-      base.add(halo)
-    }
-    for (const r of [0.12, 1.18, 1.53])
-      box(edge, edging, 0, -0.03, size / 2 + r, size + 2 * r, 0.11, 0.12)
-    for (let k = 0; k <= size; k += 2) {
-      const scale = k % 8 === 0 ? 0.51 : 0.18
-      box(edge, edging, k - size / 2, 0, size / 2 + 0.68, scale, 0.09, scale).rotation.y = pi / 4
-    }
-  }
+  stands(block, tex)
   if (realm !== 'court') wilderness(block, tex, realm === 'ice')
   block.sites = castle(block, tex, { wall, stone, aged, roof, gold, dark }, realm)
   // World scale UVs on large masonry surfaces.
@@ -269,7 +193,6 @@ export class Arena {
     this.dynamicCache = {}
     this.handCache = {}
     this.shadow = shadowMap()
-    this.targets = []
     this.ready = this.load()
   }
   async load() {
@@ -291,6 +214,7 @@ export class Arena {
       portal: 'portal',
       rose: 'rose',
       niche: 'niche',
+      spectators: 'spectators',
       lancets: 'lancets',
     }
     await Promise.all([
@@ -336,8 +260,10 @@ export class Arena {
       box(border, amber, 3.986 * i, 0.011, 0, 0.037, 0.02, 8)
       box(border, amber, 0, 0.011, 3.986 * i, 8, 0.02, 0.037)
     }
-    this.ring = new T.Mesh(new T.RingGeometry(0.72, 0.775, 36), amber)
-    this.ring.rotation.x = -pi / 2
+    this.landings = [false, true].flatMap((capture) =>
+      [false, true].map((active) => landing(capture, active)),
+    )
+    this.crowd = audience(this.scene, tex.spectators, tex.calfskin)
     this.magic = group()
     tube(
       this.magic,
@@ -393,7 +319,7 @@ export class Arena {
       this.yard.removeFromParent()
       for (const m of this.yard.children) {
         m.geometry.dispose()
-        if (m.material.userData.tile || m.material.userData.glow) m.material.map.dispose()
+        if (m.material.userData.tile) m.material.map.dispose()
         m.material.dispose()
       }
       if (this.sky) {
@@ -484,47 +410,24 @@ export class Arena {
   mount(game, index, duel, settings, options = []) {
     this.resize(settings)
     this.setField(game)
-    this.field = !duel && game.field
-    this.camera.far = this.field ? 1200 : 215
-    this.camera.near = this.field ? 1 : 0.033
-    this.camera.updateProjectionMatrix()
-    this.air?.show(!this.field)
-    if (this.sky) this.sky.visible = !this.field
-    this.climate.visible = !this.field
-    for (const m of this.yard.children) {
-      const { plinth, tile, rift } = m.material.userData
-      m.visible = this.field ? !!(plinth || tile || rift) : !plinth
-    }
-    this.renderer.toneMappingExposure = this.field ? 1.42 : 1.04
-    this.fill.intensity = this.field ? 2.2 : this.soft ? 1.43 : 0.76
-    this.size = game.layout === 'rush' ? 24 : 32
-    this.reverse = game.player === 'b'
-    this.scene.fog.density = this.field
-      ? 0.002
-      : this.realm === 'ice'
-        ? 0.015
-        : this.realm === 'fire'
-          ? 0.016
-          : 0.0118
+    this.crowd.reset()
     const [x, z] = loc(index)
     this.base = { x, z }
     this.climate.position.set(x, 0, z)
     this.samples = 0
     this.elapsed = 0
     this.prevTime = 0
-    this.sun.position.set(-85, this.field ? 76 : 34, -25)
+    this.sun.position.set(-85, 34, -25)
     this.sun.target.position.set(0, 0, 0)
     const s = this.static
     s.clear()
     this.local.clear()
     this.local.position.set(x, 0, z)
     this.local.add(this.border)
-    this.border.visible = !this.field || game.turn === game.player
     this.hands?.root.removeFromParent()
-    this.targets = []
     this.watchers = []
     game.board.forEach((piece, i) => {
-      if (!piece || (!this.field && index === i) || (duel && i === game.pending.from)) return
+      if (!piece || index === i || (duel && i === game.pending.from)) return
       const [px, pz] = loc(i)
       if (!this.staticCache[piece]) {
         const obj = sentry(piece, this.pal[side(piece)])
@@ -535,27 +438,24 @@ export class Arena {
       }
       const model = this.staticCache[piece].clone()
       model.position.set(px, 0, pz)
-      model.scale.multiplyScalar(this.field ? 2.58 : 1.19)
+      model.scale.multiplyScalar(1.19)
       model.rotation.y = side(piece) === 'w' ? pi : 0
       s.add(model)
       const spot = this.shade.clone()
       spot.position.set(px, 0.016, pz)
-      if (this.field) spot.scale.setScalar(2.5)
       s.add(spot)
       this.watchers.push({ model, spot, index: i, home: model.rotation.y })
-      if (this.field && game.log.at(-1)?.to === i) {
-        const latest = this.ring.clone()
-        latest.position.set(px, 0.022, pz)
-        latest.scale.setScalar(3.7)
-        s.add(latest)
-      }
-      if (!duel && !this.field && side(piece) === game.player)
-        this.targets.push({ i, x: px, z: pz, friend: true, piece })
     })
-    if (!duel) this.destinations(game, options)
+    this.marks = options.map((o) => {
+      const mark = new T.Mesh((this.markGeometry ??= new T.PlaneGeometry(7.8, 7.8)), this.landings[0])
+      mark.rotation.x = -pi / 2
+      mark.position.set(o.x, 0.04, o.z)
+      s.add(mark)
+      return { mark, o }
+    })
     const p = duel ? duel.me.p : game.board[index]
     this.hands = this.handCache[p] ??= hands(p.toLowerCase(), this.pal[side(p)])
-    if (!this.field) this.camera.add(this.hands.root)
+    this.camera.add(this.hands.root)
     this.hands.root.rotation.y = pi
     this.vfx = []
     if (duel) {
@@ -576,75 +476,8 @@ export class Arena {
     this.flare.intensity = 0
     this.sparkTime = -1
   }
-  destinations(game, options) {
-    this.rings = []
-    for (const i of options) {
-      const [px, pz] = loc(i)
-      const ring = this.ring.clone()
-      ring.position.set(px, 0.026, pz)
-      if (this.field) ring.scale.setScalar(game.board[i] ? 3.8 : 2.8)
-      this.static.add(ring)
-      this.rings.push(ring)
-      this.targets.push({ i, x: px, z: pz, piece: game.board[i] })
-    }
-  }
-  select(game, index, options) {
-    const [x, z] = loc(index)
-    this.local.position.set(x, 0, z)
-    for (const ring of this.rings) ring.removeFromParent()
-    this.targets = []
-    this.destinations(game, options)
-    this.renderer.render(this.scene, this.camera)
-  }
-  // Fit the near corners and the far rank in perspective, leaving the
-  // bottom strip for controls. The ray used for a drop uses this same camera.
-  fieldCamera() {
-    const cam = this.camera
-    const pitch = cam.aspect < 1 ? 1.13 : 0.94
-    const tangent = Math.tan(0.33)
-    const inset = innerHeight < 510 ? 0.265 : 0.196
-    const distance =
-      this.size *
-      (Math.cos(pitch) +
-        Math.max(1.045 / (tangent * cam.aspect), Math.sin(pitch) / (tangent * (1 - inset))))
-    cam.fov = (0.66 * 180) / pi
-    cam.position.set(0, distance * Math.sin(pitch), (this.reverse ? -1 : 1) * distance * Math.cos(pitch))
-    cam.rotation.set(-pitch, this.reverse ? pi : 0, 0, 'YXZ')
-    cam.updateProjectionMatrix()
-    const far = (this.size * Math.sin(pitch)) / ((distance + this.size * Math.cos(pitch)) * tangent)
-    const near = (this.size * Math.sin(pitch)) / ((distance - this.size * Math.cos(pitch)) * tangent)
-    cam.projectionMatrix.elements[9] = -(near - far) / 2 - (cam.aspect < 0.95 ? 0.015 : 0.062)
-    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
-    cam.updateMatrixWorld()
-  }
-  pick(x, y) {
-    // Prefer a fighter's silhouette to the paving visible behind its head.
-    const pos = new T.Vector3()
-    for (const { model, index } of this.watchers) {
-      pos.copy(model.position).project(this.camera)
-      const dx = Math.abs(((pos.x + 1) * innerWidth) / 2 - x)
-      const base = ((1 - pos.y) * innerHeight) / 2
-      pos.copy(model.position).addScaledVector(T.Object3D.DEFAULT_UP, 4.8).project(this.camera)
-      const top = ((1 - pos.y) * innerHeight) / 2
-      if (dx < Math.max(8, (base - top) * 0.44) && y >= top && y <= base) return index
-    }
-    pos.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(this.camera)
-    const dir = pos.sub(this.camera.position)
-    const ground = this.camera.position.clone().addScaledVector(dir, -this.camera.position.y / dir.y)
-    if (Math.max(Math.abs(ground.x), Math.abs(ground.z)) >= this.size) return -1
-    return Math.floor(ground.x / 8 + 4) + 8 * Math.floor(ground.z / 8 + 4)
-  }
-  move({ from, to }, t, view) {
-    const [x, z] = loc(from),
-      [endX, endZ] = loc(to)
-    const moving = this.watchers.find((w) => w.index === from)
-    if (moving) {
-      moving.model.position.set(x + (endX - x) * t, Math.sin(t * pi) * 0.56, z + (endZ - z) * t)
-      moving.spot.position.set(moving.model.position.x, 0.016, moving.model.position.z)
-    } else {
-      view.x = (endX - x) * t
-      view.z = (endZ - z) * t
-    }
+  react(kind) {
+    this.crowd.react(kind)
   }
   draw(duel, view, time, settings, fall = 0) {
     // Keep the full silhouettes framed at the approach, then widen the
@@ -652,7 +485,7 @@ export class Arena {
     const framing = duel && this.camera.aspect > 1.12
     const closeness = framing && settings.motion ? Math.min(1, Math.max(0, (duel.dist - 1.6) / 1.55)) : 0
     const goal = Math.max(50, settings.fov - 10 * closeness)
-    const shift = this.field ? 0 : (goal - this.camera.fov) * (time === 0 ? 1 : 0.12)
+    const shift = (goal - this.camera.fov) * (time === 0 ? 1 : 0.12)
     if (Math.abs(shift) > 0.005) {
       this.camera.fov += shift
       this.camera.updateProjectionMatrix()
@@ -678,8 +511,12 @@ export class Arena {
       cam.rotation.z += impulse * impulse * (f.flash ? -0.042 : 0.016)
       cam.position.y -= impulse * (f.flash ? 0.049 : 0.014)
     }
-    if (this.field) this.fieldCamera()
-    else this.hands.pose(f, time, cam.aspect, this.camera.fov)
+    for (const { mark, o } of this.marks) {
+      mark.visible = !!view.options.length
+      mark.material = this.landings[(o.piece ? 2 : 0) + Number(view.focus === o.i)]
+    }
+    this.crowd.update(time, cam.position, settings.motion, cam)
+    this.hands.pose(f, time, cam.aspect, this.camera.fov)
     this.flare.intensity *= 0.74
     for (const spark of this.sparks) {
       const age = time - this.sparkTime
@@ -722,10 +559,9 @@ export class Arena {
       model.rotation.z = 0.011 * a
     }
     this.fx(duel, time, this.realm, settings.motion)
-    if (!this.field) this.air?.update(time, cam, settings.motion)
+    this.air?.update(time, cam, settings.motion)
     if (this.mirror)
       this.mirror.visible =
-        !this.field &&
         settings.quality > 0 &&
         this.scale > 0.68 &&
         (!matchMedia('(pointer:coarse)').matches || settings.quality === 2)
@@ -762,30 +598,55 @@ export class Arena {
       spark.rotation.set(Math.random() * pi, Math.random() * pi, 0)
     }
   }
-  badges() {
-    const pos = new T.Vector3()
-    return this.watchers.map(({ model, index }) => {
-      pos.copy(model.position)
-      pos.z += (this.reverse ? -1 : 1) * 1.82
-      pos.project(this.camera)
-      return { index, x: (1 + pos.x) * 50, y: (1 - pos.y) * 50 }
-    })
+}
+
+// Painted directly onto the paving so perspective, depth and occlusion
+// agree with the arena. All squares share the same four material variants.
+function landing(capture, active) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 512
+  const c = canvas.getContext('2d')
+  c.translate(256, 256)
+  const color = capture ? '#ff452b' : '#ffac26'
+  c.shadowColor = color
+  c.shadowBlur = active ? 20 : 10
+  c.fillStyle = color + (active ? '45' : '14')
+  c.fillRect(-249, -249, 498, 498)
+  c.strokeStyle = active ? (capture ? '#ff9b70' : '#fff4ae') : color
+  c.lineWidth = active ? 7 : 4
+  c.strokeRect(-248, -248, 496, 496)
+  for (const r of [91, 118]) {
+    c.beginPath()
+    c.arc(0, 0, r, 0, 2 * pi)
+    c.stroke()
   }
-  labels() {
-    const v = new T.Vector3()
-    return this.targets
-      .map((t) => {
-        v.set(t.x, this.field ? 0.08 : t.piece ? 2.57 : 0.33, t.z).project(this.camera)
-        return { ...t, left: (1 + v.x) * 50, top: (1 - v.y) * 50, depth: v.z }
-      })
-      .filter(
-        (t) =>
-          t.depth < 1 &&
-          t.depth > 0 &&
-          t.left > 2 &&
-          t.left < 98 &&
-          t.top > (this.field ? 2 : 10) &&
-          t.top < 88,
-      )
+  for (let i = 0; i < 8; i++) {
+    c.beginPath()
+    c.moveTo(-13, 106)
+    c.lineTo(0, i % 2 ? 131 : 164)
+    c.lineTo(13, 106)
+    c.lineTo(0, 82)
+    c.closePath()
+    c.stroke()
+    c.rotate(pi / 4)
   }
+  if (active) {
+    c.fillStyle = c.strokeStyle
+    for (let i = 0; i < 4; i++) {
+      for (let j = -5; j <= 5; j++) c.fillRect(229, j * 40 - 4, 9, 9)
+      c.rotate(pi / 2)
+    }
+    c.rotate(pi / 4)
+    c.fillRect(-27, -27, 54, 54)
+  }
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 8
+  return new T.MeshBasicMaterial({
+    map,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    fog: false,
+  })
 }

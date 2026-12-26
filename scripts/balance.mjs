@@ -25,7 +25,9 @@ for (let l = 0; l < 3; l++)
               if (i % 18 === 0) c.strike = 0.11
               if (tactic === 'mix') {
                 if (!d.me.cool && i % 12 === 0) c.skill = true
-                if (d.foe.attack && d.foe.attack.elapsed > 0.115) c.guard = true
+                // Guard until the shot arrives, including the flight time.
+                const incoming = d.bolts.some((shot) => shot.owner === d.foe && !shot.help)
+                if (incoming || (d.foe.attack && d.foe.attack.elapsed > 0.115)) c.guard = true
                 c.right = 0.26
                 if (d.foe.guard) c.cut = 'low'
               }

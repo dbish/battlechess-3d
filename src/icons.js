@@ -1,5 +1,6 @@
 import {
   Swords,
+  Sparkles,
   Shield,
   Crosshair,
   Snowflake,
@@ -15,8 +16,6 @@ import {
   ChevronRight,
   ArrowRight,
   RotateCcw,
-  Map,
-  Eye,
   Pause,
   Play,
   Home,
@@ -29,6 +28,7 @@ import {
 } from 'lucide'
 const icons = {
   Swords,
+  Sparkles,
   Shield,
   Crosshair,
   Snowflake,
@@ -44,8 +44,6 @@ const icons = {
   ChevronRight,
   ArrowRight,
   RotateCcw,
-  Map,
-  Eye,
   Pause,
   Play,
   Home,

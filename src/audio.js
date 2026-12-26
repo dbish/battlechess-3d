@@ -1,4 +1,9 @@
-let ac, out, wind, clang
+let ac,
+  out,
+  wind,
+  clang,
+  cheer,
+  lastCheer = -10
 export function levels({ volume, muted }) {
   if (out) out.gain.value = muted ? 0 : volume / 100
 }
@@ -22,15 +27,33 @@ export function enable(settings) {
         wind.start()
       })
       .catch(() => {})
+    load('cheer')
+      .then((b) => (cheer = b))
+      .catch(() => {})
     load('clash')
       .then((b) => (clang = b))
       .catch(() => {})
   }
   if (ac.state === 'suspended') ac.resume().catch(() => {})
 }
-export function sound(kind) {
+export function sound(kind, fatal = false) {
   if (!ac) return
   const when = ac.currentTime
+  if (
+    cheer &&
+    !fatal &&
+    (kind === 'finish' || (['hit', 'parry'].includes(kind) && when - lastCheer > 2.6))
+  ) {
+    const crowd = ac.createBufferSource(),
+      level = ac.createGain()
+    crowd.buffer = cheer
+    crowd.playbackRate.value = 0.91 + Math.random() * 0.2
+    level.gain.value = kind === 'finish' ? 0.83 : kind === 'parry' ? 0.55 : 0.37
+    crowd.connect(level).connect(out)
+    crowd.start(when + 0.14)
+    lastCheer = when
+  }
+  if (kind === 'finish') return
   const metallic = ['hit', 'block', 'break', 'parry', 'stun'].includes(kind)
   if (metallic && clang) {
     const s = ac.createBufferSource(),

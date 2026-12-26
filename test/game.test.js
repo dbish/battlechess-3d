@@ -158,7 +158,7 @@ test('every pairing and role has bounded movement and a finite result', () => {
 })
 
 test('a blade must cross the actual body height and bearing', () => {
-  const d = setup('q', 'r')
+  const d = setup('n', 'r')
   d.me.x = 1.5
   d.me.z = 0
   d.me.dir = -Math.PI / 2
@@ -231,6 +231,7 @@ test('frost lance reloads and roots without wounding, blocked by a guard or a si
 })
 test('veil step breaks roots, phases through hits and pierces once', () => {
   const d = setup('q', 'r')
+  d.foe.x = d.foe.z = 0
   d.me.ice = 1
   d.decide = () => ({ guard: true })
   d.step(0.01, { skill: true })
@@ -249,6 +250,7 @@ test('veil step breaks roots, phases through hits and pierces once', () => {
 test('low sweeps slip under a standing guard but a crouched guard stops them', () => {
   for (const low of [true, false]) {
     const d = setup('n', 'q')
+    d.foe.x = d.foe.z = 0
     d.me.x = 1
     d.me.z = 1
     d.decide = () => ({ guard: true, low })
@@ -317,7 +319,7 @@ test('practice moves the two fighters into the arena without thinning either arm
         assert.equal(support(g.board, g.pending, 'w') >= 0, open)
       }
 })
-test('astral fire is a ranged heavy strike with a visible, avoidable projectile', () => {
+test('charged astral fire is a visible, avoidable projectile', () => {
   for (const defense of ['none', 'guard', 'dodge']) {
     const d = setup('q', 'p')
     d.step(0.01, { strike: 0.5 })
@@ -366,4 +368,62 @@ test('ordinary enemy attacks have enough warning and a response gap on all level
       d.damage(d.me, d.foe)
       assert.ok(d.me.ward > 1)
     }
+})
+
+test('a queen tap casts at point blank and at range, while guard alone never casts', () => {
+  for (const close of [false, true]) {
+    const d = setup('q', 'p')
+    if (close) {
+      d.foe.x = d.me.x - 0.85
+      d.foe.z = d.me.z - 0.85
+    }
+    advance(d, 40, { guard: true })
+    assert.equal(d.me.guard, true)
+    assert.equal(d.me.attack, null)
+    assert.equal(d.bolts.length, 0)
+    d.step(0.01, { strike: 0.1 })
+    assert.equal(d.me.attack.kind, 'astral')
+    advance(d, 33)
+    assert.ok(d.me.load > 0)
+    advance(d, 66)
+    assert.equal(d.foe.hp, 2)
+  }
+})
+test('both ranged classes can shoot before contact in either role, then evade the return shot', () => {
+  for (const t of ['b', 'q'])
+    for (const def of [true, false]) {
+      const d = def ? setup('p', t, true) : setup(t, 'p')
+      assert.ok(d.dist > 6)
+      d.step(0.01, { strike: 0.1 })
+      assert.equal(d.me.attack.kind, t === 'b' ? 'bolt' : 'astral')
+      advance(d, 40)
+      assert.equal(d.bolts.length, 1)
+      advance(d, 12)
+      d.step(0.01, { right: 1, dodge: true })
+      assert.ok(d.me.dash > 0)
+    }
+})
+test('AI archers and casters wind up an opening shot while the opponent can still respond', () => {
+  for (const t of ['b', 'q']) {
+    const d = new Duel(training('p', t, false, 1, true))
+    advance(d, 100)
+    assert.equal(d.foe.attack.kind, t === 'b' ? 'bolt' : 'astral')
+    assert.ok(d.dist > 4)
+    assert.equal(d.me.hp, 3)
+  }
+})
+
+test('a guarded projectile opens a window to rush forward without moving automatically', () => {
+  const d = setup('p', 'q')
+  const { me, foe } = d
+  me.guard = true
+  const start = d.dist
+  d.hit(foe, me, me.dir, { projectile: true, height: 1.3 })
+  assert.equal(d.dist, start)
+  assert.equal(me.hp, 3)
+  assert.ok(me.counter > 0)
+  advance(d, 40, { forward: 1 })
+  assert.ok(start - d.dist > me.stats.speed * 0.4)
+  advance(d, 110)
+  assert.equal(me.counter, 0)
 })

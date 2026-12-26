@@ -607,9 +607,6 @@ export function atmosphere(parent, tex, sites) {
   )
   world.add(motes)
   return {
-    show(visible) {
-      world.visible = visible
-    },
     update(time, cam, motion) {
       const t = motion ? time : 0
       motes.visible = motion && court

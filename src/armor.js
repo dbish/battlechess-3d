@@ -296,6 +296,7 @@ function spellOrb(parent, p) {
     )
   batch(orb)
   return (time, f) => {
+    orb.visible = !f?.guard
     orb.rotation.set(0.45, time * 1.55, time * 0.44)
     orb.position.y = 0.213 + 0.024 * Math.sin(time * 3)
     orb.scale.setScalar(f?.load ? 0.43 : f?.pierce ? 1.29 : f?.attack?.kind === 'astral' ? 1.12 : 0.87)
@@ -939,7 +940,10 @@ export function actor(piece, p) {
   const orb = t === 'q' ? spellOrb(limbs[1].hand, p) : null
   root.scale.setScalar({ p: 0.972, r: 1.12, k: 1.049, q: 1.086 }[t] || 1)
   function pose(f, time, fall = 0) {
-    const { wind: swing, hit } = stroke(f)
+    const casting = t === 'q' && f?.last === 'astral'
+    const motion = stroke(f)
+    const swing = casting ? 0 : motion.wind
+    const hit = casting ? 0 : motion.hit
     const walk = f?.walking || 0,
       step = f?.step || 0
     const block = !!(f?.guard || f?.buff),
@@ -1010,9 +1014,9 @@ export function actor(piece, p) {
         hand.rotation.z += ready * (t === 'r' ? 1.82 : t === 'p' ? 0.38 : t === 'b' ? 0 : 0.55)
         if (t === 'r') hand.rotation.x += ready * 0.54
       } else if (t === 'q') {
-        g.rotation.z = 0.52
-        g.rotation.x = -0.55 - 0.6 * swing
-        elbow.rotation.x = -1.16 - 0.29 * Math.sin(time * 2.5)
+        g.rotation.z = 0.52 - (casting ? motion.hit * 0.45 : 0)
+        g.rotation.x = -0.55 - (casting ? 0.65 * motion.wind + motion.hit * 0.92 : 0)
+        elbow.rotation.x = -1.16 - 0.29 * Math.sin(time * 2.5) + (casting ? motion.hit : 0)
         hand.rotation.set(-g.rotation.x - elbow.rotation.x, 0, -0.46)
       } else if ('prk'.includes(t)) {
         g.rotation.x -= 0.24
@@ -1062,7 +1066,10 @@ export function hands(t, p) {
     const zoom = Math.max(0.58, Math.min(1.32, Math.tan((fov * pi) / 360) / Math.tan((59 * pi) / 360)))
     root.position.z = 0.186 * (1 - 1 / zoom)
     const motion = (f?.walking || 0) * 0.022
-    const { wind, hit: strike } = stroke(f)
+    const casting = t === 'q' && f?.last === 'astral'
+    const strokePose = stroke(f)
+    const wind = casting ? 0 : strokePose.wind,
+      strike = casting ? 0 : strokePose.hit
     const guard = f?.guard || f?.buff ? 1 : 0
 
     const sway = Math.sin(time * 2) * 0.008 + motion * Math.sin(f?.step || 0)
@@ -1119,7 +1126,18 @@ export function hands(t, p) {
       right.position.y -= stab * 0.34
     }
     if (orb) {
-      left.position.set((0.33 - 0.092 * wind) * w, -0.284 + sway + 0.094 * guard, 0.582)
+      const draw = casting ? strokePose.wind : 0
+      const push = casting ? strokePose.hit : 0
+      left.position.set(
+        (0.33 - 0.075 * draw - 0.23 * push) * w,
+        -0.284 + sway + 0.065 * draw + 0.158 * push - 0.23 * guard,
+        0.582 + push * 0.34,
+      )
+      right.position.y -= 0.12 * (draw + push)
+      if (guard) {
+        right.position.set(-0.27 * w, -0.19 + sway, 0.6)
+        right.rotation.set(1.24, 0.04, -1.03, 'YXZ')
+      }
       left.rotation.set(0.26, -0.24, 0.064)
       orb(time, f)
     }

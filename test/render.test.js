@@ -69,3 +69,27 @@ test('the reflection surface never covers a chasm or the edges of the small boar
     mirror.dispose()
   }
 })
+
+test('the crowd follows the player and raises arms on a parry, respecting reduced motion', async () => {
+  const { audience } = await import('../src/crowd.js')
+  const scene = new T.Scene()
+  const crowd = audience(scene)
+  const eye = new T.Vector3()
+  const arms = scene.children[1]
+  const pose = (time, motion) => {
+    crowd.update(time, eye, motion)
+    const poses = arms.instanceMatrix.array.slice()
+    assert.ok(poses.every(Number.isFinite))
+    return poses
+  }
+  const t = performance.now() / 1000 + 0.5
+  const idle = pose(t, true),
+    still = pose(t, false)
+  crowd.react('parry')
+  assert.notDeepEqual(pose(t, true), idle)
+  assert.deepEqual(pose(t, false), still)
+  crowd.reset()
+  assert.deepEqual(pose(t, true), idle)
+  eye.x = 24
+  assert.notDeepEqual(pose(t, true), idle)
+})

@@ -23,9 +23,3 @@ export const boards = {
   rush: { name: 'Skirmish', hint: '6 × 6 · Twelve fighters per side. Pawns take one step.' },
   rift: { name: 'Fracture', hint: '8 × 8 · Four chasms block lines. Knights can leap across.' },
 }
-export function squares(layout, black = false) {
-  const n = layout === 'rush' ? 6 : 8,
-    start = n === 6 ? 9 : 0
-  const list = Array.from({ length: n * n }, (_, i) => start + (i % n) + 8 * Math.floor(i / n))
-  return black ? list.reverse() : list
-}
