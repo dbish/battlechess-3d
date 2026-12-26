@@ -6,108 +6,89 @@ const glow = (color) => new T.MeshBasicMaterial({ color, toneMapped: false })
 const rock = (color, map) => new T.MeshStandardMaterial({ color, map, roughness: 0.78 })
 const dice = (i) => 0.5 + 0.5 * Math.sin(41.34 * i + 13.2)
 export function wilderness(g, tex, ice) {
-  const base = rock(ice ? 0x32456c : 0x211920, tex.stone)
-  const trim = rock(ice ? 0xb6edff : 0x874325, tex.stone)
-  const fire = glow(ice ? 0x80ffff : 0xff681e),
-    light = glow(ice ? 0xc2ffff : 0xffc353)
-  const crystal = new T.MeshStandardMaterial({
-    color: ice ? 0x48c7fc : 0x671919,
-    emissive: ice ? 0x074e8c : 0x410605,
-    metalness: 0.27,
-    roughness: 0.25,
+  // Cliffs wrap the exposed sides of the fortress. Displace the rock
+  // geometry before recomputing normals to break up the ridge silhouettes.
+  const stone = rock(ice ? 0x92a4b3 : 0x766469, tex.brick)
+  const crust = rock(ice ? 0xf6fcff : 0x9f7969, tex.stone)
+  const glowstone = new T.MeshStandardMaterial({
+    map: tex.stone,
+    color: ice ? 0x83c9ff : 0x451c15,
+    emissive: ice ? 0x0b445f : 0xff530c,
+    emissiveMap: tex.iron,
+    emissiveIntensity: ice ? 0.9 : 2.25,
+    metalness: 0.23,
+    roughness: ice ? 0.24 : 0.74,
     flatShading: true,
   })
-  for (let i = 0; i < 55; i++) {
-    const a = (i * tau) / 55,
-      r = 63 + dice(i) * 15,
-      h = 9 + 21 * dice(i + 11)
-    const peak = group(g, r * Math.sin(a), 0, r * Math.cos(a))
-    peak.rotation.y = i
-    peak.rotation.z = 0.37 * dice(i + 9) - 0.21
-    tube(peak, base, 0, h * 0.41, 0, ice ? 0.1 : 3, 15, h * 1.21, 6)
-    if (ice) tube(peak, trim, 0, h * 0.85, 0, 0.13, 4.7, h * 0.39, 6)
+  function outcrop(node, m, x, y, z, w, h, d, seed, detail = 1) {
+    const geo = new T.IcosahedronGeometry(1, detail)
+    const pos = geo.attributes.position
+    for (let i = 0; i < pos.count; i++) {
+      const v = new T.Vector3().fromBufferAttribute(pos, i)
+      const k = dice(v.x * 2.1 + v.z + v.y * 4.29 + seed)
+      v.multiplyScalar(0.86 + k * 0.32)
+      v.x += v.y * 0.16
+      pos.setXYZ(i, v.x * w, v.y * h, v.z * d)
+    }
+    const uv = geo.attributes.uv
+    for (let i = 0; i < pos.count; i++)
+      uv.setXY(i, (pos.getX(i) + pos.getZ(i) * 0.43) / 4, pos.getY(i) / 4)
+    geo.computeVertexNormals()
+    return mesh(node, geo, m, x, y, z)
   }
-  for (let i = 0; i < 4; i++) {
+  for (let j = 0; j < 4; j++) {
     const side = group(g)
-    side.rotation.y = (i * tau) / 4
-    for (let j = -20; j < 20; j++) {
-      const x = j * 1.92,
-        z = -39 - 4 * dice(j),
-        h = 1 + 6 * dice(j + 17)
-      tube(side, base, x, h * 0.47, z, 1.55, 1.72, h, 6)
-      if (ice) {
-        // Tiers of snow-capped evergreens behind the ice pillars.
-        for (let n = 0; n < 4; n++) {
-          const size = 3 + 6 * dice(j + n)
-          const pine = group(side, x + n * 0.68, 0, z - n * 3)
-          for (let k = 0; k < 3; k++)
-            tube(
-              pine,
-              k === 2 ? trim : base,
-              0,
-              size * (0.32 + 0.21 * k),
-              0,
-              0,
-              size * (0.22 - 0.036 * k),
-              size * 0.63,
-              7,
-            )
+    side.rotation.y = (j * tau) / 4
+    const gap = ice ? j === 2 : j === 0 || j === 3
+    if (gap) {
+      for (let i = -9; i <= 9; i++) {
+        const x = i * 4.1,
+          h = 2 + 9 * dice(i + j * 29)
+        outcrop(side, stone, x, 0, -42, 5.7, h + 2, 4.8, i, 2)
+        outcrop(side, crust, x, h * 0.79, -42, 5.2, h * 0.31, 4.4, i + 1)
+        if (!ice) {
+          const lava = box(side, glowstone, x, 0.01, -37, 4.3, 0.28, 5)
+          lava.rotation.z = 0.11 * Math.sin(i)
         }
-      } else {
-        tube(side, fire, x, h + 0.1, z, 1.42, 1.53, 0.12, 6)
-        if (j % 3 === 0) tube(side, crystal, x, h + 1, z, 1.31, 1.48, 1.92, 6)
       }
     }
-    for (let j = -4; j <= 4; j++) {
-      const x = j * 7.7,
-        h = 9 + dice(j) * 7
-      const spire = group(side, x, 0, -35.4)
-      if (ice) {
-        for (let b = -1; b <= 1; b++) {
-          const shard = group(spire, b * 0.94, 0, 0)
-          shard.rotation.z = -b * 0.29
-          const y = b ? h * 0.48 : h
-          tube(shard, crystal, 0, y * 0.38, 0, 0.62, 1.3, y * 0.83, 5)
-          tube(shard, trim, 0, y * 0.9, 0, 0.01, 0.64, y * 0.23, 5)
-          box(shard, fire, 0, y * 0.37, 0.855, 0.082, y * 0.47, 0.08)
-        }
-      } else {
-        tube(spire, base, 0, h * 0.5, 0, 0.81, 1.69, h, 8)
-        for (const y of [0.9, h * 0.65, h * 0.9, h]) {
-          tube(spire, trim, 0, y, 0, 1.54, 1.57, 0.54, 8)
-          tube(spire, fire, 0, y + 0.28, 0, 1.43, 1.46, 0.133, 8)
-        }
-        box(spire, fire, 0, h * 0.36, 1.29, 0.11, h * 0.53, 0.13)
-        tube(spire, base, 0, h + 1, 0, 1.93, 0.72, 1.65, 8)
-        for (let k = -2; k <= 2; k++) {
-          const flame = tube(
-            spire,
-            k % 2 ? fire : light,
-            k * 0.54,
-            h + 2.66,
-            0,
-            0,
-            0.613,
-            1.87 + 2 * dice(k + j),
-            5,
-          )
-          flame.rotation.z = k * 0.18
+    for (let k = 0; k < 7; k++) {
+      const x = -30 + k * 10 + 2 * dice(j * 9 + k),
+        seed = k + j * 17
+      if (!gap && dice(seed) < 0.6) continue
+      const z = -34.4
+      for (let i = 0; i < 9; i++) {
+        const h = (gap ? 5.8 : 1.6) * dice(seed + i) + 0.4
+        outcrop(side, i % 3 === 1 ? crust : stone, x + dice(i) * 4 - 2, 0, z - 0.3, 1.14, h, 1.3, i * 11)
+        if (ice) {
+          outcrop(side, crust, x + dice(i) * 4 - 2, 0, z + 0.31, 1.4, 0.81, 1.04, i)
+          const shard = group(side, x + dice(i + 1) * 5 - 2, 0.1, z)
+          shard.rotation.z = 0.55 * (dice(i) - 0.5)
+          const height = h * (1 + dice(seed + 1) * 0.65)
+          tube(shard, glowstone, 0, height * 0.45, 0, 0.36, 0.8, height, 5)
+          tube(shard, crust, 0, height * 1.075, 0, 0.01, 0.36, height * 0.25, 5)
+        } else {
+          const stack = group(side, x + dice(i + 1) * 4 - 2, 0.1, z)
+          stack.rotation.z = 0.41 * (dice(i * 7) - 0.5)
+          tube(stack, stone, 0, h * 0.56, 0, 0.64, 0.83, h * 1.33, 6)
+          tube(stack, glowstone, 0, h * 1.235, 0, 0.62, 0.62, 0.12, 6)
+          tube(stack, crust, 0, h * 1.29, 0, 0.62, 0.64, 0.24, 6)
         }
       }
     }
   }
 }
 // A shader sky keeps the horizon continuous as the player turns.
-export function sky(ice) {
+export function sky(ice, tex) {
   return new T.Mesh(
     new T.SphereGeometry(159, 40, 20),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { cold: { value: ice ? 1 : 0 } },
+      uniforms: { panorama: { value: tex.highlands }, cold: { value: ice ? 1 : 0 } },
       vertexShader: `varying vec3 direction;
     void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 direction;uniform float cold;
+      fragmentShader: `varying vec3 direction;uniform float cold;uniform sampler2D panorama;
   void main(){
     vec3 d=normalize(direction);float h=max(d.y,0.);
     vec3 shade=mix(vec3(.26,.038,.013),vec3(.08,.24,.45),cold)*exp(-5.*h);
@@ -120,6 +101,12 @@ export function sky(ice) {
     }else{
       shade+=vec3(.9,.17,.028)*exp(-4.*h)+vec3(.045,.005,.04);
     }
+    vec2 u=vec2(abs(a)/3.14159,clamp(.247+h*.98,0.,1.));
+    vec3 hills=texture2D(panorama,u).rgb;
+    float density=smoothstep(.18,.39,h);
+    float light=dot(hills,vec3(.34,.53,.13));
+    vec3 ridges=mix(vec3(.61,.14,.046),vec3(.33,.64,.97),cold)*light;
+    shade=mix(.12*shade+ridges,shade*(.63+light*.76),density);
     float disc=length(d-normalize(vec3(-.61,.45,-.8)));
     shade+=mix(vec3(1.,.32,.04),vec3(.6,.84,1.),cold)*(.2*exp(-4.*disc)+1.-smoothstep(.058,.062,disc));
     gl_FragColor=vec4(shade,1.);

@@ -3,7 +3,7 @@ export const realms = {
     name: 'Highcourt',
     rule: 'Open ground. Win with steel, spells and footwork.',
     accent: '#e3ba76',
-    tiles: [0xffe7bf, 0x45464a],
+    tiles: [0xe5dccc, 0x414046],
   },
   ice: {
     name: 'Frostveil',

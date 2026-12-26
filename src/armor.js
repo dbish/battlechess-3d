@@ -30,7 +30,14 @@ function ball(g, m, x, y, z, a, b = a, c = a) {
   return v
 }
 export function tube(g, m, x, y, z, top, bot, h, n = 16) {
-  return mesh(g, new T.CylinderGeometry(top, bot, h, m.userData.lite ? Math.min(n, 10) : n), m, x, y, z)
+  return mesh(
+    g,
+    new T.CylinderGeometry(top, bot, h, m.userData.lite && n < 30 ? Math.min(n, 10) : n),
+    m,
+    x,
+    y,
+    z,
+  )
 }
 function panel(g, m, points, d, z, bevel = 0.005) {
   const shape = new T.Shape(points.map(([x, y]) => new T.Vector2(x, y)))
@@ -66,19 +73,35 @@ function shell(g, m, rows, n = 20) {
   return mesh(g, geo, m)
 }
 // Bake rigid parts together to keep the number of calls independent of detail.
-export function batch(g) {
+export function batch(g, spatial = false) {
   const byMaterial = new Map()
   g.updateWorldMatrix(true, true)
   const inv = g.matrixWorld.clone().invert()
   g.traverse((m) => {
     if (!m.isMesh) return
-    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()
+    // Keep indexed geometry indexed. Repeating all shared vertices was
+    // expensive on software renderers and low-power integrated GPUs.
+    const geo = m.geometry.clone()
+    if (!geo.index) {
+      const count = geo.attributes.position.count
+      const ids = count > 65535 ? new Uint32Array(count) : new Uint16Array(count)
+      for (let i = 0; i < count; i++) ids[i] = i
+      geo.setIndex(new T.BufferAttribute(ids, 1))
+    }
     geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, m.matrixWorld))
-    if (!byMaterial.has(m.material)) byMaterial.set(m.material, [])
-    byMaterial.get(m.material).push(geo)
+    let zone = 0
+    if (spatial && !m.material.userData.tile) {
+      const x = m.matrixWorld.elements[12],
+        z = m.matrixWorld.elements[14]
+      // Cull the wings behind the camera independently of the facing wall.
+      zone = Math.abs(x) > Math.abs(z) ? (x < 0 ? 1 : 2) : z < 0 ? 3 : 4
+    }
+    const key = m.material.id * 5 + zone
+    if (!byMaterial.has(key)) byMaterial.set(key, { mat: m.material, geos: [] })
+    byMaterial.get(key).geos.push(geo)
   })
   g.clear()
-  for (const [mat, geos] of byMaterial) {
+  for (const { mat, geos } of byMaterial.values()) {
     const m = mesh(g, mergeGeometries(geos), mat)
     m.castShadow = m.receiveShadow = true
   }
@@ -94,7 +117,7 @@ function rivets(g, m, y, w, d, count = 12, r = 0.009) {
 function circlet(g, m, y, w, d, h = 0.02) {
   tube(g, m, 0, y, 0, w, w, h, 24).scale.z = d / w
 }
-function crest(g, m, y, z, s) {
+function crest(g, m, y, z, s, shadow) {
   const h = group(g, 0, y, z)
   h.scale.setScalar(s)
   panel(
@@ -122,14 +145,25 @@ function crest(g, m, y, z, s) {
     0.004,
     0,
   )
-  for (const i of [-1, 1]) box(h, m, i * 0.087, -0.114, 0, 0.16, 0.016, 0.01).rotation.z = i * 0.1
+  box(h, m, 0, -0.1, 0.002, 0.211, 0.025, 0.013)
+  box(h, m, 0, 0.038, 0.008, 0.184, 0.01, 0.014)
+  if (shadow) {
+    for (const i of [-1, 0, 1]) {
+      const y = i ? 0.005 : -0.077,
+        w = i ? 0.011 : 0.021
+      box(h, shadow, 0.056 * i, y, 0.012, w * 2, 0.047, 0.005)
+      tube(h, shadow, 0.056 * i, y + 0.023, 0.012, w, w, 0.006, 8).rotation.x = pi / 2
+    }
+    for (const i of [-1, 1]) for (const v of [0.036, -0.097]) ball(h, m, i * 0.078, v, 0.018, 0.006)
+  }
 }
 function helmet(g, t, p) {
   const { steel, trim, edge, dark, cloth, hide } = p
   const royal = t === 'q' || t === 'k',
     rook = t === 'r'
   const h = group(g, 0, 0.665, 0.04)
-  h.scale.setScalar(rook ? 1.1 : 1)
+  h.scale.setScalar(rook ? 1.08 : 0.96)
+  h.rotation.set(-0.135, 0.195, 0.052)
   shell(h, dark, [
     [-0.152, 0.106, 0.11],
     [-0.061, 0.14, 0.16],
@@ -153,22 +187,47 @@ function helmet(g, t, p) {
   circlet(h, trim, 0.051, 0.166, 0.2, 0.014)
   circlet(h, edge, -0.12, 0.134, 0.152, 0.018)
   box(h, trim, 0, 0.015, 0.201, 0.023, 0.085, 0.015)
+  box(h, trim, 0, -0.052, 0.193, 0.017, 0.142, 0.014).rotation.x = 0.17
+  for (const dy of [-0.094, -0.015, 0.042, 0.086])
+    ball(h, trim, 0, dy, 0.208 + Math.min(0, dy) * 0.22, 0.006)
+  if (rook) {
+    circlet(h, trim, 0.005, 0.161, 0.188, 0.007)
+    for (const i of [-1, 1])
+      for (let j = 1; j <= 4; j++) {
+        for (let k = 0; k < 3; k++) {
+          const a = i * (j * 0.19 + 0.09 * (k % 2))
+          const r = 0.16 - k * 0.005
+          tube(
+            h,
+            dark,
+            Math.sin(a) * r,
+            -0.024 - k * 0.027,
+            0.017 + Math.cos(a) * (r + 0.025),
+            0.008,
+            0.008,
+            0.012,
+            8,
+          ).rotation.set(pi / 2, a, 0, 'YXZ')
+        }
+      }
+  }
   for (const i of [-1, 1]) {
     ball(h, edge, i * 0.152, 0.025, 0, 0.023, 0.052, 0.055)
     ball(h, trim, i * 0.172, 0.025, 0, 0.009, 0.018, 0.019)
-    for (let j = 1; j < 5; j++) {
-      const a = i * j * 0.205
-      box(
-        h,
-        dark,
-        Math.sin(a) * 0.157,
-        -0.052,
-        0.019 + Math.cos(a) * 0.182,
-        0.011,
-        0.06,
-        0.009,
-      ).rotation.y = a
-    }
+    if (!rook)
+      for (let j = 1; j < 5; j++) {
+        const a = i * j * 0.205
+        box(
+          h,
+          dark,
+          Math.sin(a) * 0.157,
+          -0.052,
+          0.019 + Math.cos(a) * 0.182,
+          0.011,
+          0.06,
+          0.009,
+        ).rotation.y = a
+      }
   }
   rivets(h, trim, 0.083, 0.16, 0.18, 12, 0.006)
   if (t === 'p') {
@@ -181,8 +240,11 @@ function helmet(g, t, p) {
       const a = (i * pi) / 5,
         x = 0.147 * Math.sin(a),
         z = 0.165 * Math.cos(a)
-      if (rook) box(h, steel, x, 0.193, z, 0.064, 0.071, 0.038).rotation.y = a
-      else {
+      if (rook) {
+        box(h, steel, x, 0.193, z, 0.061, 0.071, 0.038).rotation.y = a
+        box(h, trim, x, 0.229, z, 0.063, 0.007, 0.042).rotation.y = a
+        ball(h, trim, x * 1.13, 0.196, z * 1.13, 0.006)
+      } else {
         const size = i % 2 ? 0.096 : 0.144
         tube(h, trim, x, 0.164 + size * 0.38, z, 0.002, 0.052, size, 5)
         ball(h, trim, x, 0.16 + size * 0.88, z, 0.013)
@@ -243,7 +305,7 @@ function armor(g, t, p) {
     ])
     circlet(a, i ? edge : trim, y - 0.058, w, 0.193, 0.012)
   }
-  tube(a, dark, 0, 0.552, 0.01, 0.106, 0.127, 0.165)
+  tube(a, p.mail, 0, 0.552, 0.01, 0.111, 0.148, 0.165)
   for (const i of [0, 1])
     circlet(a, i ? edge : steel, 0.49 + 0.033 * i, 0.185 - 0.021 * i, 0.158 - 0.016 * i, 0.032)
   circlet(a, hide, 0.001, 0.248, 0.203, 0.083)
@@ -256,9 +318,18 @@ function armor(g, t, p) {
       box(tab, steel, 0, -j * 0.067, 0.01 * j, 0.176, 0.082, 0.035)
       box(tab, trim, 0, -j * 0.067 - 0.036, 0.01 * j + 0.018, 0.175, 0.008, 0.005)
     }
-    box(a, trim, i * 0.096, 0.33, 0.213, 0.009, 0.206, 0.009).rotation.z = -i * 0.72
+    const belt = group(a, i * 0.166, 0.374, 0.162)
+    belt.rotation.set(0.22, i * 0.62, -i * 0.54)
+    box(belt, hide, 0, 0, 0, 0.073, 0.203, 0.02)
+    box(belt, trim, 0, -0.04, 0.01, 0.074, 0.015, 0.01)
+    ball(belt, trim, 0, -0.075, 0.013, 0.012)
   }
-  crest(a, trim, 0.308, 0.229, 0.57)
+  crest(a, trim, 0.308, 0.229, 0.57, dark)
+  for (let n = 0; n < 3; n++) {
+    const neck = group(a, 0, 0.475 - n * 0.024, 0.009)
+    neck.rotation.x = 0.24
+    circlet(neck, n === 0 ? trim : steel, 0, 0.165 + n * 0.024, 0.184 + n * 0.009, 0.029)
+  }
   rivets(a, trim, 0.003, 0.25, 0.204, 16)
   if ('qkbn'.includes(t)) {
     const cape = panel(
@@ -301,18 +372,35 @@ function leg(g, p, i) {
   ])
   circlet(k, trim, -0.095, 0.094, 0.114)
   circlet(k, edge, -0.397, 0.079, 0.089, 0.031)
-  ball(k, hide, 0, -0.459, 0.066, 0.093, 0.083, 0.173)
+  for (const sy of [-0.323, -0.164]) {
+    circlet(k, hide, sy, 0.09, 0.104, 0.027)
+    box(k, trim, i * 0.084, sy, 0.052, 0.013, 0.036, 0.048)
+  }
+  const foot = group(k, 0, -0.438, 0)
+  ball(foot, hide, 0, -0.021, 0.066, 0.093, 0.083, 0.173)
   for (let j = 0; j < 3; j++)
-    ball(k, steel, 0, -0.453 + 0.012 * j, 0.177 - j * 0.046, 0.095, 0.064, 0.093)
-  box(k, dark, 0, -0.519, 0.068, 0.168, 0.035, 0.308)
+    ball(foot, steel, 0, -0.015 + 0.012 * j, 0.177 - j * 0.046, 0.095, 0.064, 0.093)
+  box(foot, dark, 0, -0.081, 0.068, 0.168, 0.035, 0.308)
+  k.remove(foot)
+  batch(foot)
   batch(k)
+  k.add(foot)
   g.remove(k)
   batch(g)
   g.add(k)
-  return k
+  return { knee: k, foot }
 }
 export function glove(g, p) {
-  ball(g, p.hide, 0, 0, 0, 0.074, 0.093, 0.079)
+  ball(g, p.hide, 0, 0, 0, 0.074, 0.093, 0.069)
+  for (let i = 0; i < 4; i++) {
+    const y = 0.06 - i * 0.04
+    const digit = group(g, -0.007, y, -0.048)
+    digit.rotation.set(0.16, 0.3 + i * 0.09, 0.09)
+    ball(digit, p.hide, 0, 0, 0, 0.072, 0.024, 0.033)
+    ball(digit, p.hide, -0.032, 0.004, 0.026, 0.032, 0.023, 0.043).rotation.y = -0.48
+    box(digit, p.steel, -0.01, 0.004, -0.029, 0.041, 0.031, 0.009)
+    box(digit, p.dark, 0.019, 0.004, -0.03, 0.005, 0.033, 0.005)
+  }
   for (let i = 0; i < 4; i++) {
     const y = 0.059 - i * 0.041
     ball(g, p.hide, 0.022, y, 0.045, 0.062, 0.026, 0.048)
@@ -326,10 +414,17 @@ export function weapon(g, t, p) {
     mace = t === 'k',
     bow = t === 'b',
     hammer = t === 'r'
-  const length = spear ? 1.27 : bow ? 0.42 : hammer ? 0.671 : mace ? 0.59 : 0.25
-  tube(g, hide, 0, length * 0.5 - 0.145, 0, 0.025, 0.027, length + 0.32)
+  const length = spear ? 1.07 : bow ? 0.42 : hammer ? 0.671 : mace ? 0.59 : 0.25
+  tube(g, spear || hammer ? p.wood : hide, 0, length * 0.5 - 0.135, 0, 0.025, 0.027, length + 0.32)
+  if (spear || hammer) {
+    tube(g, hide, 0, 0.116, 0, 0.028, 0.027, 0.43)
+    for (let j = 0; j < 17; j++)
+      tube(g, j === 16 ? trim : dark, 0, -0.091 + j * 0.026, 0, 0.0287, 0.029, 0.005).rotation.z = 0.17
+    for (let j = 0; j < 13; j++)
+      tube(g, j % 4 === 0 ? trim : hide, 0, length - 0.018 * j, 0, 0.032, 0.034, 0.017).rotation.z = 0.16
+  }
   for (let i = 0; i < 8; i++) circlet(g, trim, -0.147 + i * 0.041, 0.028, 0.028, 0.005)
-  ball(g, trim, 0, -0.173, 0, 0.042, 0.049, 0.042)
+  ball(g, trim, 0, -0.291, 0, 0.042, 0.049, 0.042)
   const h = group(g, 0, length, 0)
   circlet(h, trim, 0, 0.042, 0.042, 0.05)
   if (spear) {
@@ -347,8 +442,13 @@ export function weapon(g, t, p) {
       -0.009,
     )
     tube(h, steel, 0, 0.333, 0, 0.006, 0.029, 0.484, 4)
+    for (const i of [-1, 1])
+      box(h, trim, 0.026 * i, 0.244, -0.014, 0.009, 0.226, 0.009).rotation.z = 0.071 * i
+    h.rotation.y = -0.13
   } else if (hammer) {
     box(h, steel, 0, 0.061, 0, 0.146, 0.17, 0.29)
+    for (const s of [-1, 1]) box(h, trim, 0, 0.061, s * 0.086, 0.152, 0.178, 0.017)
+    box(h, trim, 0, 0.155, 0, 0.086, 0.018, 0.093)
     box(h, edge, 0, 0.061, 0.172, 0.17, 0.19, 0.071)
     box(h, trim, 0, 0.061, 0.112, 0.157, 0.176, 0.021)
     tube(h, edge, 0, 0.061, -0.229, 0, 0.101, 0.21, 4).rotation.x = -pi / 2
@@ -429,17 +529,42 @@ export function shield(g, t, p) {
       -0.047,
       0.007,
     )
-    crest(g, trim, 0, 0.046, 1.74)
+    crest(g, trim, 0.05, 0.046, 2.03, dark)
+    for (const y of [-0.615, 0.515])
+      for (let i = -3; i < 4; i++) ball(g, trim, i * 0.083, y, 0.048, 0.009)
     for (const i of [-1, 1])
       for (let j = 0; j < 10; j++) ball(g, trim, i * 0.309, -0.5 + j * 0.11, 0.046, 0.012)
   } else {
     const r = t === 'k' ? 0.424 : 0.318
     for (const [m, w, d, z] of [
-      [trim, r, 0.048, 0],
-      [hide, r - 0.021, 0.051, 0],
+      [steel, r, 0.057, 0],
+      [p.wood, r - 0.021, 0.063, 0],
       [steel, r - 0.036, 0.025, 0.022],
     ]) {
-      tube(g, m, 0, 0, z, w, w, d, 36).rotation.x = pi / 2
+      const layer = tube(g, m, 0, 0, z, w, w, d, 36)
+      layer.rotation.x = pi / 2
+      layer.rotation.y = pi / 2
+    }
+    mesh(g, new T.TorusGeometry(r - 0.02, 0.016, 6, 40), steel, 0, 0, -0.031)
+    for (let i = 0; i < 22; i++) {
+      const a = (2 * pi * i) / 22
+      ball(
+        g,
+        i % 3 === 0 ? trim : edge,
+        (r - 0.022) * Math.sin(a),
+        (r - 0.022) * Math.cos(a),
+        -0.043,
+        0.008,
+      )
+    }
+    for (let j = -3; j <= 3; j++) {
+      const x = 0.083 * j,
+        h = Math.sqrt((r - 0.025) ** 2 - x * x)
+      box(g, dark, x, 0, -0.032, 0.002, h * 2, 0.002)
+    }
+    for (const s of [-1, 1]) {
+      box(g, hide, 0, s * 0.125, -0.037, r * 1.65, 0.047, 0.016)
+      for (let j = -2; j <= 2; j++) ball(g, steel, j * 0.104, s * 0.125, -0.047, 0.013)
     }
     ball(g, edge, 0, 0, 0.036, r * 0.34, r * 0.34, r * 0.26)
     for (let i = 0; i < 16; i++)
@@ -452,16 +577,22 @@ export function shield(g, t, p) {
         0.012,
       )
   }
-  box(g, hide, 0, 0, -0.091, 0.044, 0.289, 0.083)
-  for (const s of [-1, 1]) box(g, edge, s * 0.171, 0, -0.043, 0.034, t === 'r' ? 1.13 : 0.43, 0.013)
+  tube(g, hide, 0, 0, -0.088, 0.027, 0.026, 0.27)
+  for (const s of [-1, 1]) box(g, steel, 0, 0.123 * s, -0.067, 0.051, 0.025, 0.083)
+  if (t === 'r') for (const s of [-1, 1]) box(g, edge, s * 0.171, 0, -0.043, 0.034, 1.13, 0.013)
 }
 export function bracer(g, p) {
-  shell(g, p.steel, [
+  shell(g, p.mail, [
     [-0.322, 0.067, 0.069],
     [-0.24, 0.073, 0.077],
     [-0.103, 0.096, 0.092],
     [0.006, 0.093, 0.088],
   ])
+  circlet(g, p.hide, -0.302, 0.079, 0.081, 0.091)
+  for (let i = 0; i < 10; i++) {
+    const a = i * pi * 0.2
+    ball(g, p.trim, 0.079 * Math.sin(a), -0.285, 0.081 * Math.cos(a), 0.006)
+  }
   for (const j of [0, 1, 2])
     circlet(
       g,
@@ -498,8 +629,19 @@ function knife(g, p) {
   )
 }
 function arm(g, i, t, p) {
-  tube(g, p.dark, 0, -0.171, 0, 0.092, 0.075, 0.349)
-  ball(g, p.steel, i * 0.015, 0, 0, 0.143, 0.14, 0.163)
+  tube(g, p.mail, 0, -0.171, 0, 0.092, 0.075, 0.349)
+  ball(g, p.steel, i * 0.015, 0, 0, 0.177, 0.177, 0.194)
+  const pauldron = group(g, i * 0.028, 0.055, 0)
+  pauldron.rotation.z = -i * 0.33
+  shell(pauldron, p.steel, [
+    [-0.121, 0.181, 0.203],
+    [-0.01, 0.189, 0.212],
+    [0.09, 0.143, 0.17],
+    [0.137, 0.046, 0.042],
+    [0.14, 0, 0],
+  ])
+  circlet(pauldron, p.trim, -0.118, 0.185, 0.207, 0.014)
+  rivets(pauldron, p.trim, -0.094, 0.184, 0.207, 12, 0.008)
   for (let j = 0; j < 3; j++) {
     const w = 0.152 - j * 0.013
     tube(g, p.steel, i * 0.012, -j * 0.06, 0, w * 0.92, w, 0.07).scale.z = 1.08
@@ -528,7 +670,7 @@ export function actor(piece, p) {
   const limbs = [-1, 1].map((i) => {
     const a = arm(group(hip, i * (t === 'r' ? 0.345 : 0.298), 0.387, 0), i, t, p)
     const thigh = group(hip, i * 0.133, 0, 0)
-    return { ...a, i, thigh, knee: leg(thigh, p, i) }
+    return { ...a, i, thigh, ...leg(thigh, p, i) }
   })
   root.scale.setScalar({ p: 0.972, r: 1.12, k: 1.049 }[t] || 1)
   function pose(f, time, fall = 0) {
@@ -541,19 +683,35 @@ export function actor(piece, p) {
     const recoil = (f?.flash || 0) / 0.35
     const dir = f?.cut === 'left' ? -1 : 1
     hip.position.y =
-      0.956 -
+      0.865 -
       0.31 * crouch +
       0.008 * Math.sin(time * 2) -
-      0.036 * walk * Math.abs(Math.sin(step)) -
+      0.023 * walk * Math.abs(Math.sin(step)) -
       0.76 * fall
     hip.rotation.x = -fall * 1.45 - recoil * 0.13
     hip.rotation.z = 0.026 * Math.sin(step) * walk + recoil * 0.14
-    trunk.rotation.x = 0.093 + crouch * 0.293 + (stun ? -0.258 : 0) + hit * 0.149
-    trunk.rotation.y = -0.16 - swing * 0.37 * dir + hit * 0.67 * dir
-    for (const { i, g, elbow, hand, thigh, knee } of limbs) {
+    trunk.rotation.z = 0.075 + 0.024 * Math.sin(time * 2.7) + 0.048 * walk * Math.cos(step)
+    trunk.rotation.x = 0.234 + crouch * 0.293 + (stun ? -0.258 : 0) + hit * 0.149
+    trunk.rotation.y = -0.26 - swing * 0.37 * dir + hit * 0.67 * dir
+    for (const { i, g, elbow, hand, thigh, knee, foot } of limbs) {
       const stride = i * Math.sin(step) * walk
-      thigh.rotation.set(-0.2 - 0.71 * crouch + 0.44 * stride + i * 0.136, 0, 0.153 * i)
-      knee.rotation.x = 0.35 + 1.32 * crouch + Math.max(0, -stride * 0.55)
+      // Solve the two links to plant the soles, then lift the passing foot.
+      const up = Math.max(0, i * Math.cos(step)) * walk * 0.147
+      const down = Math.max(0.23, hip.position.y - 0.099 - up)
+      const fore = -i * 0.272 * (1 - walk) + stride * 0.343
+      const bend = Math.acos(
+        T.MathUtils.clamp(
+          (down * down + fore * fore - 0.421 ** 2 - 0.438 ** 2) / (2 * 0.421 * 0.438),
+          -1,
+          1,
+        ),
+      )
+      const lean =
+        -Math.atan2(fore, down) - Math.atan2(0.438 * Math.sin(bend), 0.421 + 0.438 * Math.cos(bend))
+      thigh.rotation.set(lean, 0.13 * i, 0.163 * i)
+      knee.rotation.x = bend
+      foot.rotation.x = -bend - lean + up
+      foot.rotation.z = -0.141 * i
       const sword = i === -1
       const offHand =
         (t === 'b' && !['bolt', 'frost'].includes(f?.last)) || (t === 'r' && f?.last === 'skill')
@@ -570,8 +728,19 @@ export function actor(piece, p) {
           : 0)
       hand.rotation.y = sword ? 0.22 : block ? -0.06 : 0.32
       hand.rotation.z = sword ? 0.18 - swing * 0.53 + hit * 0.14 : 0
-      g.position.x = i * (t === 'r' ? 0.342 : 0.297) - i * forward * 0.176
-      g.position.z = 0.035 + forward * 0.135
+      g.position.x = i * (t === 'r' ? (sword ? 0.342 : 0.404) : 0.297) - i * forward * 0.176
+      g.position.z = 0.125 + i * 0.061 + forward * 0.135
+      if (sword) {
+        const ready = (1 - hit) * (1 - swing)
+        g.rotation.z -= ready * 0.24
+        hand.rotation.z += ready * (t === 'r' ? 1.82 : t === 'p' ? 0.38 : t === 'b' ? 0 : 0.55)
+        if (t === 'r') hand.rotation.x += ready * 0.54
+      } else if ('prk'.includes(t)) {
+        g.rotation.x -= 0.24
+        hand.rotation.x += 0.27
+        hand.rotation.y -= 0.17
+        hand.rotation.z -= 0.056
+      }
       g.position.y = 0.387 - (f?.cut === 'low' ? 0.235 : 0) * forward
       if (sword) {
         if (f?.cut === 'left') hand.rotation.z += swing * 1.35 - hit * 0.54
@@ -608,13 +777,15 @@ export function hands(t, p) {
     })
   }
   const ranged = t === 'p' || t === 'b'
-  function pose(f, time, aspect) {
+  function pose(f, time, aspect, fov = 69) {
+    const zoom = Math.max(0.58, Math.min(1.32, Math.tan((fov * pi) / 360) / Math.tan((59 * pi) / 360)))
+    root.position.z = 0.186 * (1 - 1 / zoom)
     const motion = (f?.walking || 0) * 0.022
     const { wind, hit: strike } = stroke(f)
     const guard = f?.guard || f?.buff ? 1 : 0
 
     const sway = Math.sin(time * 2) * 0.008 + motion * Math.sin(f?.step || 0)
-    const handSize = Math.min(1, 0.55 + aspect * 0.5)
+    const handSize = Math.min(0.965, 0.55 + aspect * 0.5)
     right.scale.setScalar(handSize)
     left.scale.setScalar(handSize)
     const w = Math.min(1, aspect * 0.94)
@@ -630,6 +801,12 @@ export function hands(t, p) {
       ranged ? -0.009 : 0.21 + wind * 0.53 - strike * 0.87 - guard * 0.69,
       'YXZ',
     )
+    if (t === 'p') {
+      right.position.y += 0.036
+      right.position.x -= 0.04 * w
+      right.rotation.x += 0.097
+      right.rotation.y += 0.029
+    }
     const dir = f?.cut === 'left' ? -1 : 1
     if (f?.cut === 'right' || f?.cut === 'left') {
       right.position.x += dir * w * (0.17 * strike - 0.08 * wind)
@@ -646,6 +823,12 @@ export function hands(t, p) {
       0.56 + guard * 0.106,
     )
     left.rotation.set(0.09, -0.415 + guard * 0.28, 0.06)
+    if (t === 'p') {
+      left.position.x -= 0.052 * w
+      left.position.y += 0.047
+      left.rotation.y += 0.32
+      left.rotation.z -= 0.24
+    }
     if (!'prk'.includes(t)) left.position.set(0.323 * w, -0.355 + sway + guard * 0.143, 0.49)
     if (t === 'b') {
       const stab = !['bolt', 'frost'].includes(f?.last) ? strike : 0
@@ -656,7 +839,7 @@ export function hands(t, p) {
     }
     for (const { h, arm, i } of cuffs) {
       arm.position.copy(h.position)
-      arm.rotation.set(-2.4, 0, -i * 0.32)
+      arm.rotation.set(i > 0 ? -2.17 : -2.4, 0, -i * 0.29)
     }
   }
   pose(null, 0, 1.5)

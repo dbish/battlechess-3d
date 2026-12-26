@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { group, box, tube, batch, actor, hands, sentry } from './armor.js'
+import { castle, atmosphere } from './castle.js'
+import { wetPaving } from './reflections.js'
 import { realms } from './modes.js'
 import { wilderness, sky, effects } from './realms.js'
 import { rank, file, side } from './rules.js'
@@ -20,25 +22,34 @@ function surface(color, metalness, roughness, map, normalMap, strength = 1) {
   return mat
 }
 function palette(light, tex) {
-  const metal = (color, r) => surface(color, 0.51, r, null, tex.floorN, 0.45)
+  // The carbonized plate and ivory plate use the same dent and wear
+  // patterns. Roughness varies across the surface as it turns into light.
+  const metal = (color, r, brightness = 1) => {
+    const m = surface(color, 0.69, r, tex.iron, tex.sn, 0.45)
+    m.color.multiplyScalar(brightness)
+    m.roughnessMap = tex.iron
+    return m
+  }
   return {
-    steel: metal(light ? 0xe4dcca : 0x4c545f, 0.37),
-    edge: surface(light ? 0xffffff : 0xa4afbb, 0.8, 0.25, null, tex.floorN, 0.23),
-    trim: surface(light ? 0xf3c97e : 0xbe8c49, 0.76, 0.35, null, tex.floorN, 0.27),
-    dark: surface(0x18151a, 0.26, 0.78, tex.steel),
-    cloth: surface(light ? 0xffeee0 : 0x31202a, 0.03, 0.91, null, tex.sn, 0.28),
-    hide: surface(0xd9ad82, 0.07, 0.67, tex.hide),
+    steel: metal(light ? 0xfff7e8 : 0xb6b3af, 0.94, light ? 3.15 : 1.18),
+    edge: metal(0xfff6e8, 0.67, 2.52),
+    trim: metal(light ? 0xffcd7a : 0xf6b970, 0.91, 2.43),
+    dark: surface(0x3b3335, 0.42, 0.72, tex.iron),
+    cloth: surface(light ? 0xece0c5 : 0x451721, 0.03, 0.94, tex.stone, tex.sn, 0.27),
+    wood: surface(0xae9f98, 0.06, 0.64, tex.oak, tex.sn, 0.47),
+    hide: surface(0x9b8b83, 0.04, 0.69, tex.calfskin, tex.sn, 0.54),
+    mail: surface(0xaaa7a1, 0.52, 0.6, tex.mail),
   }
 }
 function buildYard(scene, tex, game) {
   const realm = game.realm || 'court',
     size = game.layout === 'rush' ? 48 : 64
-  const wall = surface(0xc3b09a, 0.02, 0.92, tex.brick, tex.bn, 0.85)
-  const stone = surface(0xd7c3a6, 0.07, 0.78, tex.brick)
-  const aged = surface(0xa89580, 0.08, 0.8, tex.brick)
-  const roof = surface(0x252533, 0.19, 0.83, tex.steel)
+  const wall = surface(0xaaa8a1, 0.02, 0.92, tex.brick, tex.bn, 0.85)
+  const stone = surface(0xccc7bc, 0.07, 0.78, tex.brick)
+  const aged = surface(0x88847d, 0.08, 0.8, tex.brick)
+  const roof = surface(0x20212a, 0.19, 0.83, tex.steel)
   const gold = surface(0xc39950, 0.53, 0.41)
-  const dark = surface(0x181417, 0.1, 0.79)
+  const dark = surface(0x110e0c, 0.1, 0.79)
   const block = group(scene)
   box(block, wall, 0, -1.56, 0, 84, 1, 84)
   if (game.layout !== 'rift') box(block, gold, 0, -0.293, 0, size + 0.3, 0.52, size + 0.3)
@@ -47,7 +58,11 @@ function buildYard(scene, tex, game) {
       ? new T.MeshBasicMaterial({ color: realm === 'ice' ? 0x65e9ff : 0xff7822, toneMapped: false })
       : null
   for (const [i, base] of realms[realm].tiles.entries()) {
-    const floor = surface(base, 0.19, 0.67, tex.stone, tex.floorN, 0.54)
+    const paving = tex.stone.clone()
+    paving.repeat.set(2, 2)
+    paving.needsUpdate = true
+    const floor = surface(base, 0.16, 0.64, paving, tex.floorN, 0.36)
+    floor.userData.tile = true
     floor.roughnessMap = tex.rough
     for (let j = 0; j < 64; j++)
       if ((rank(j) + file(j)) % 2 === i) {
@@ -71,91 +86,49 @@ function buildYard(scene, tex, game) {
       }
   }
   if (realm !== 'court') wilderness(block, tex, realm === 'ice')
-  else
-    for (let k = 0; k < 4; k++) {
-      const arcade = group(block)
-      arcade.rotation.y = (k * pi) / 2
-      const banner = surface(k === 0 || k === 1 ? 0x40202a : 0xe9dac0, 0.1, 0.86, null, tex.sn, 0.24)
-      for (let j = -5; j <= 5; j++) {
-        const x = j * 7.5,
-          z = -37.5
-        box(arcade, wall, x, 3.9, z, 1.68, 8.8, 2.8)
-        for (const i of [-1, 1]) {
-          tube(arcade, stone, x + i * 0.665, 3.795, z + 1.3, 0.34, 0.408, 7.56, 10)
-          for (const h of [0.37, 6.914, 7.32]) box(arcade, stone, x + i * 0.66, h, z + 1.3, 1, 0.285, 1)
-        }
-        box(arcade, stone, x, 7.75, z, 2.57, 0.62, 3.8)
-        box(arcade, aged, x, 0.53, z, 2.69, 1.22, 3.8)
-        if (j % 2 === 0) {
-          box(arcade, gold, x, 9.68, z + 2.15, 2.41, 0.088, 0.1)
-          box(arcade, banner, x, 6.506, z + 2.15, 1.969, 6.34, 0.059)
-          for (const w of [-0.887, 0.887]) box(arcade, gold, x + w, 6.506, z + 2.196, 0.04, 6.34, 0.01)
-          for (const i of [-1, 1])
-            box(arcade, gold, x, 6.416, z + 2.194, 0.098, 1.69, 0.037).rotation.z = i * 0.544
-          box(arcade, gold, x, 7.215, z + 2.2, 0.52, 0.52, 0.06).rotation.z = pi / 4
-        }
-        if (j < 5) {
-          for (let q = 0; q < 17; q++) {
-            const a = ((q + 0.5) / 17) * pi
-            box(
-              arcade,
-              q % 2 ? stone : aged,
-              x + 3.75 + Math.cos(a) * 3.4,
-              8 + 3.4 * Math.sin(a),
-              z,
-              0.958,
-              0.665,
-              2.64,
-            ).rotation.z = a
-          }
-          box(arcade, wall, x + 3.75, 12.25, z, 7.5, 1.48, 2.15)
-          box(arcade, aged, x + 3.75, 13.034, z, 7.5, 0.4, 2.69)
-          for (let h = 0; h < 4; h++) box(arcade, wall, x + 1.875 * h, 13.74, z, 0.989, 1.34, 1.5)
-        }
-      }
-      for (const x of [-37.5, 0]) {
-        const z = x === 0 ? -41 : -37.5,
-          h = x === 0 ? 24 : 21
-        const tower = group(arcade, x, 0, z)
-        tube(tower, wall, 0, h / 2, 0, 4.59, 5.1, h, 16)
-        for (let j = 0; j < 12; j++) {
-          const a = (j / 6) * pi
-          const side = group(tower)
-          side.rotation.y = a
-          box(side, wall, 0, h + 0.8, 4.48, 1.54, 1.6, 1.56)
-          box(side, dark, 0, h - 3.5, 4.64, 0.338, 2.3, 0.18)
-        }
-        for (const y of [h, h - 1, h - 6]) tube(tower, stone, 0, y, 0, 5, 4.876, 0.485, 16)
-        tube(tower, roof, 0, h + 4.64, 0, 0.04, 4.26, 9.5, 12)
-        tube(tower, gold, 0, h + 9.14, 0, 0.036, 0.083, 3, 8)
-        box(tower, banner, 1.59, h + 9.83, 0, 3.16, 1.51, 0.069)
-      }
-      for (let i = -6; i <= 6; i++) {
-        const h = 13 + Math.abs(Math.sin(i * 32.71 + k)) * 16
-        const x = i * 11,
-          z = -64 - Math.abs(i % 4) * 6
-        box(arcade, wall, x, h / 2, z, 10.6, h, 6)
-        tube(arcade, roof, x, h + 3, z, 0.53, 7, 7.8, 4).rotation.y = 0.785
-      }
-    }
+  block.sites = castle(block, tex, { wall, stone, aged, roof, gold, dark }, realm)
   // World scale UVs on large masonry surfaces.
   block.updateMatrixWorld(true)
   block.traverse((m) => {
-    if (!m.isMesh || m.material.map !== tex.brick) return
+    if (!m.isMesh || (m.material.map !== tex.brick && m.material.map !== tex.steel)) return
     const { position, normal, uv } = m.geometry.attributes
     if (!m.geometry.isBufferGeometry) return
     const v = new T.Vector3()
+    const band = m.geometry.type === 'CylinderGeometry'
+    const dx = m.position.x * 0.127,
+      dy = m.position.y * 0.109
+    const R = m.geometry.parameters?.radiusBottom || 1
     for (let i = 0; i < position.count; i++) {
       v.fromBufferAttribute(position, i)
       uv.setXY(
         i,
-        (Math.abs(normal.getX(i)) > 0.7 ? v.z : v.x) / 4,
-        (Math.abs(normal.getY(i)) > 0.7 ? v.z : v.y) / 4,
+        (band
+          ? uv.getX(i) * Math.round((2 * pi * R) / 5.5)
+          : (Math.abs(normal.getX(i)) > 0.7 ? v.z : v.x) / 5.5) + dx,
+        (Math.abs(normal.getY(i)) > 0.7 ? v.z : v.y) / 5.5 + dy,
       )
     }
   })
-  batch(block)
-  for (const m of block.children) m.castShadow = false
+  batch(block, true)
+  for (const m of block.children) {
+    m.castShadow = !m.material.userData.tile
+    if (m.material.map === tex.brick) {
+      const { position, normal } = m.geometry.attributes,
+        tint = new Float32Array(position.count * 3)
+      for (let i = 0; i < position.count; i++) {
+        const y = position.getY(i),
+          x = position.getX(i),
+          z = position.getZ(i)
+        const occlusion =
+          (0.46 + 0.51 * Math.min(1, Math.max(y * 0.32, 0))) *
+          (0.92 + 0.09 * Math.sin(x + z * 0.7) * Math.sin(0.54 * y))
+        const grade = occlusion * (normal.getY(i) < -0.2 ? 0.43 : 1)
+        tint.set([grade, grade, grade], i * 3)
+      }
+      m.geometry.setAttribute('color', new T.BufferAttribute(tint, 3))
+      m.material.vertexColors = true
+    }
+  }
   return block
 }
 function shadowMap() {
@@ -185,22 +158,29 @@ export class Arena {
     element.replaceChildren(this.renderer.domElement)
     const r = this.renderer
     r.toneMapping = T.ACESFilmicToneMapping
-    r.toneMappingExposure = 1.13
+    r.toneMappingExposure = 1.04
     r.shadowMap.type = T.PCFSoftShadowMap
     const s = (this.scene = new T.Scene())
     s.background = new T.Color(0xd5d5d1)
-    s.fog = new T.FogExp2(0xb8b6b3, 0.0165)
+    s.fog = new T.FogExp2(0xb9aba0, 0.0165)
     this.camera = new T.PerspectiveCamera(69, 1, 0.033, 215)
     this.camera.rotation.order = 'YXZ'
     s.add(this.camera)
-    const light = (this.sun = new T.DirectionalLight(0xffe1b8, 3.02))
+    const light = (this.sun = new T.DirectionalLight(0xffdeb4, 4.25))
     light.castShadow = true
-    light.shadow.mapSize.set(1024, 1024)
-    Object.assign(light.shadow.camera, { left: -7, right: 7, bottom: -7, top: 7, near: 0.5, far: 60 })
-    light.shadow.normalBias = 0.015
-    light.shadow.bias = -0.0002
-    s.add(light, light.target, new T.HemisphereLight(0xdde9ff, 0xb3987d, 1.03))
-    const fill = (this.fill = new T.DirectionalLight(0xd5e5ff, this.soft ? 2.15 : 0.82))
+    light.shadow.mapSize.set(2048, 2048)
+    Object.assign(light.shadow.camera, {
+      left: -56,
+      right: 56,
+      bottom: -43,
+      top: 49,
+      near: 0.5,
+      far: 188,
+    })
+    light.shadow.normalBias = 0.027
+    light.shadow.bias = -0.00012
+    s.add(light, light.target, new T.HemisphereLight(0xdbebff, 0xb19886, this.soft ? 1.5 : 0.72))
+    const fill = (this.fill = new T.DirectionalLight(0xd5e5ff, this.soft ? 1.43 : 0.76))
     fill.position.set(6, 4, 10)
     s.add(fill)
     this.climate = group(s)
@@ -225,7 +205,15 @@ export class Arena {
       rough: 'stone-r',
       steel: 'steel',
       sn: 'steel-n',
-      hide: 'hide',
+      iron: 'iron',
+      calfskin: 'calfskin',
+      oak: 'oak',
+      mail: 'mail',
+      highlands: 'highlands',
+      portal: 'portal',
+      rose: 'rose',
+      niche: 'niche',
+      lancets: 'lancets',
     }
     await Promise.all([
       !this.soft &&
@@ -233,7 +221,7 @@ export class Arena {
           bg.mapping = T.EquirectangularReflectionMapping
           this.bg = bg
           if (!this.soft) this.scene.environment = bg
-          this.scene.environmentIntensity = 0.81
+          this.scene.environmentIntensity = 0.69
           this.scene.backgroundIntensity = 0.71
         }),
       ...Object.entries(maps).map(async ([key, id]) => {
@@ -243,11 +231,27 @@ export class Arena {
         t.anisotropy = this.soft ? 1 : 4
       }),
     ])
+    tex.lite = this.soft
     this.tex = tex
     this.pal = { w: palette(true, tex), b: palette(false, tex) }
-    if (this.soft)
-      for (const team of Object.values(this.pal))
-        for (const mat of Object.values(team)) mat.userData.lite = true
+    if (this.soft) {
+      // Skip environment convolution on machines with no GPU. Retain
+      // specular response and worn surfaces using the local lights.
+      for (const team of Object.values(this.pal)) {
+        for (const [key, mat] of Object.entries(team)) {
+          const metal = mat.metalness > 0.5
+          const replacement = new T.MeshPhongMaterial({
+            map: mat.map,
+            color: mat.color,
+            specular: metal ? 0x9e9384 : 0x22211f,
+            shininess: metal ? 45 : 12,
+          })
+          replacement.color.multiplyScalar(metal ? 0.65 : 1)
+          replacement.userData.lite = true
+          team[key] = replacement
+        }
+      }
+    }
     const border = (this.border = group())
     const amber = new T.MeshBasicMaterial({ color: 0xffbd4d, toneMapped: false })
     for (let i of [-1, 1]) {
@@ -289,9 +293,18 @@ export class Arena {
       key = realm + '-' + game.layout
     if (this.fieldKey === key) return
     if (this.yard) {
+      this.air?.dispose()
+      this.air = null
+      if (this.mirror) {
+        this.mirror.removeFromParent()
+        this.mirror.dispose()
+        this.mirror.geometry.dispose()
+        this.mirror = null
+      }
       this.yard.removeFromParent()
       for (const m of this.yard.children) {
         m.geometry.dispose()
+        if (m.material.userData.tile) m.material.map.dispose()
         m.material.dispose()
       }
       if (this.sky) {
@@ -305,21 +318,50 @@ export class Arena {
     this.realm = realm
     const ice = realm === 'ice',
       fire = realm === 'fire'
-    this.scene.fog.color.setHex(ice ? 0x6d9ebd : fire ? 0xad4130 : 0xb8b6b3)
-    this.scene.fog.density = ice ? 0.019 : fire ? 0.017 : 0.014
-    this.sun.color.setHex(ice ? 0xabcaff : fire ? 0xffa35a : 0xffe1b8)
+    this.scene.fog.color.setHex(ice ? 0x6d9ebd : fire ? 0xad4130 : 0xb9aba0)
+    this.scene.fog.density = ice ? 0.015 : fire ? 0.016 : 0.0118
+    this.sun.color.setHex(ice ? 0xabcaff : fire ? 0xffa35a : 0xffdeb4)
     this.fill.color.setHex(ice ? 0x92fff6 : fire ? 0xffb895 : 0xd5e5ff)
+    this.scene.environmentIntensity = ice ? 0.57 : fire ? 0.49 : 0.69
     this.scene.background = this.bg || new T.Color(0xabc6df)
     if (ice || fire) {
-      this.sky = sky(ice)
+      this.sky = sky(ice, this.tex)
       this.scene.add(this.sky)
     }
     this.yard = buildYard(this.scene, this.tex, game)
+    if (this.yard.sites) this.air = atmosphere(this.scene, this.tex, this.yard.sites)
+    if (!this.soft && this.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.mirror = wetPaving(game.board, this.tex, matchMedia('(pointer:coarse)').matches)
+      this.scene.add(this.mirror)
+    }
+    const fallback = new Map()
     if (this.soft)
       for (const part of this.yard.children) {
         const m = part.material
         if (!m.isMeshStandardMaterial) continue
-        part.material = new T.MeshLambertMaterial({ map: m.map, color: m.color, emissive: m.emissive })
+        if (fallback.has(m)) {
+          part.material = fallback.get(m)
+          continue
+        }
+        part.material = m.userData.tile
+          ? new T.MeshPhongMaterial({
+              map: m.map,
+              color: m.color,
+              specular: 0xb0a297,
+              shininess: 36,
+              normalMap: this.tex.floorN,
+              normalScale: new T.Vector2(0.36, 0.36),
+            })
+          : new T.MeshLambertMaterial({
+              map: m.map,
+              color: m.color,
+              emissive: m.emissive,
+              emissiveMap: m.emissiveMap,
+              vertexColors: m.vertexColors,
+              side: m.side,
+            })
+        fallback.set(m, part.material)
+        part.material.userData = m.userData
         m.dispose()
       }
   }
@@ -359,8 +401,8 @@ export class Arena {
     this.samples = 0
     this.elapsed = 0
     this.prevTime = 0
-    this.sun.position.set(x - 12, 16, z - 8)
-    this.sun.target.position.set(x, 0, z)
+    this.sun.position.set(-85, 34, -25)
+    this.sun.target.position.set(0, 0, 0)
     const s = this.static
     s.clear()
     this.local.clear()
@@ -368,6 +410,7 @@ export class Arena {
     this.local.add(this.border)
     this.hands?.root.removeFromParent()
     this.targets = []
+    this.watchers = []
     game.board.forEach((piece, i) => {
       if (!piece || index === i || (duel && i === game.pending.from)) return
       const [px, pz] = loc(i)
@@ -382,6 +425,7 @@ export class Arena {
       model.position.set(px, 0, pz)
       model.rotation.y = side(piece) === 'w' ? pi : 0
       s.add(model)
+      this.watchers.push({ model, index: i, home: model.rotation.y })
       const spot = this.shade.clone()
       spot.position.set(px, 0.016, pz)
       s.add(spot)
@@ -415,26 +459,42 @@ export class Arena {
       }
     }
     this.low = 0
+    this.flare.intensity = 0
     this.sparkTime = -1
   }
   draw(duel, view, time, settings, fall = 0) {
+    // Keep the full silhouettes framed at the approach, then widen the
+    // view for grappling range. Respect the reduced camera motion option.
+    const framing = duel && this.camera.aspect > 1.12
+    const closeness = framing && settings.motion ? Math.min(1, Math.max(0, (duel.dist - 1.6) / 1.55)) : 0
+    const goal = Math.max(50, settings.fov - 10 * closeness)
+    const shift = (goal - this.camera.fov) * (time === 0 ? 1 : 0.12)
+    if (Math.abs(shift) > 0.005) {
+      this.camera.fov += shift
+      this.camera.updateProjectionMatrix()
+    }
     const f = duel ? duel.me : view
     const cam = this.camera
     const bob = settings.motion && f.walking ? 0.026 * Math.sin(f.step * 2) : 0
     this.low += ((f.low ? 0.55 : 0) - this.low) * 0.29
     cam.position.set(
       this.base.x + f.x,
-      1.618 - this.low + bob - (duel && !duel.won ? fall : 0),
+      1.515 - this.low + bob - (duel && !duel.won ? fall : 0),
       this.base.z + f.z,
     )
-    cam.rotation.set(f.pitch, f.dir + pi, duel && !duel.won ? fall * 0.74 : 0, 'YXZ')
+    cam.rotation.set(
+      f.pitch - (duel && settings.assist ? 0.067 : 0),
+      f.dir + pi,
+      duel && !duel.won ? fall * 0.74 : 0,
+      'YXZ',
+    )
     if (duel && settings.motion && !duel.done) {
       // Weight the impact without shifting the player's actual aim.
       const impulse = T.MathUtils.clamp(1 - (time - this.sparkTime) / 0.17, 0, 1)
       cam.rotation.z += impulse * impulse * (f.flash ? -0.042 : 0.016)
       cam.position.y -= impulse * (f.flash ? 0.049 : 0.014)
     }
-    this.hands.pose(f, time, cam.aspect)
+    this.hands.pose(f, time, cam.aspect, this.camera.fov)
     this.flare.intensity *= 0.74
     for (const spark of this.sparks) {
       const age = time - this.sparkTime
@@ -464,12 +524,27 @@ export class Arena {
         bolt.rotation.y = line.rotation.y = o.dir
       })
     }
+    // Nearby sentries follow the fight with their gaze and shift their
+    // weight. Clone transforms only, all the armor buffers are shared.
+    for (const { model, index, home } of this.watchers) {
+      const a = settings.motion ? Math.sin(time * 1.45 + index * 3.62) : 0
+      model.rotation.y = duel
+        ? Math.atan2(this.base.x - model.position.x, this.base.z - model.position.z) + a * 0.046
+        : home + a * 0.078
+      model.rotation.z = 0.011 * a
+    }
     this.fx(duel, time, this.realm, settings.motion)
+    this.air?.update(time, cam, settings.motion)
+    if (this.mirror)
+      this.mirror.visible =
+        settings.quality > 0 &&
+        this.scale > 0.68 &&
+        (!matchMedia('(pointer:coarse)').matches || settings.quality === 2)
     this.renderer.render(this.scene, cam)
     // Ignore paused or hidden tabs, sample sustained frame time, avoid resizing every frame.
     const dt = time - this.prevTime
     this.prevTime = time
-    if (dt > 0 && dt < 0.3 && !this.soft) {
+    if (dt > 0 && dt < 0.45 && !this.soft) {
       this.elapsed += dt
       if (++this.samples >= 48) {
         const before = this.scale,

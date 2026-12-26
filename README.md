@@ -12,6 +12,12 @@ Press **Run** in Loop. For a quick start, pick **Gauntlet** and play the queen. 
 
 Use a WebGL 2 browser with hardware acceleration. Landscape gives the widest view on phones. The game scales its render resolution with the frame rate. Try Low graphics on older devices. The [design study](concept/README.md) and title illustration show the art direction. The playable game uses procedural Three.js models and joint animation.
 
+### Exploring the courtyard
+
+To see the view from the concept study, choose **Duel practice**, White pawn against Black rook, in **Highcourt**. Use **Settings → Graphics quality → High** for the most detail. On supported GPUs, the paving reflects the castle and fighters in real time. Reflections are available on Medium and High on desktop and High on touch devices. They switch off when the game reduces its rendering resolution under load. Software rendering uses simpler lighting and skips the reflection pass.
+
+The gatehouse stands to the north, the chapel to the east and the keep to the south. Look west through the broken cloister to see the valley. These are 3D structures around the board. You can change your viewpoint by selecting different pieces. Movement during each duel stays inside its square. The distant mountains use a panoramic sky texture. The [texture prompts](concept/art-prompts.md) describe the original materials used in the scene.
+
 ### Boards and arenas
 
 | Board | Movement |
@@ -68,6 +74,6 @@ The browser keeps one active match and your preferences in local storage. Practi
 
 Use Node.js 22.12+ or 24. Install with `npm ci`, run locally with `npm run dev`, and run the board and duel tests with `npm test`. Run `node scripts/balance.mjs` to simulate 2,916 seeded bouts across all pairings, difficulties, arenas and three control strategies. Run `npm run build` to bundle the static site in `dist/`, then `npm run preview` to serve it locally. Loop builds the site and serves it with nginx on the assigned port.
 
-The chess variant and AI live in `src/rules.js`. Combat runs independently of the renderer in `src/combat.js`. Melee attacks sweep segments against approximate body volumes, with direction and height checks for guards. The armor and stage are constructed in `src/armor.js`, `src/arena.js` and `src/realms.js`. Motion is procedural. The collision volumes approximate the visible meshes.
+The chess variant and AI live in `src/rules.js`. Combat runs independently of the renderer in `src/combat.js`. Melee attacks sweep segments against approximate body volumes, with direction and height checks for guards. The renderer in `src/arena.js` combines fighter rigs from `src/armor.js`, architecture from `src/castle.js`, terrain and effects from `src/realms.js`, and a reflected camera from `src/reflections.js`. Motion is procedural. The collision volumes approximate the visible meshes.
 
 All runtime assets are served locally. The courtyard uses [Poly Haven materials and sky](public/licenses/arena.txt). The menu uses [original generated artwork](concept/art-prompts.md). OpenAI Sound supplied the shield clash and wind ambience. The game uses Three.js, Lucide, Inter, EB Garamond and Cinzel. See [license notices](public/licenses/).
