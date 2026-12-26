@@ -37,7 +37,7 @@ const settings = {
   volume: 65,
   muted: false,
   assist: true,
-  quality: 1,
+  quality: 2,
   motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
   fov: 69,
   sensitivity: 50,
