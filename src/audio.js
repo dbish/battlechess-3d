@@ -42,7 +42,13 @@ export function sound(kind) {
     s.start()
   }
   const noise = ['swing', 'hit', 'move', 'bow', 'miss', 'step'].includes(kind)
-  const magic = { blink: [890, 95], freeze: [2450, 640], rune: [310, 1820] }[kind]
+  const magic = {
+    rally: [370, 1450],
+    cast: [120, 1110],
+    blink: [890, 95],
+    freeze: [2450, 640],
+    rune: [310, 1820],
+  }[kind]
   const length = magic
     ? 0.42
     : kind === 'swing'

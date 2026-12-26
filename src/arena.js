@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { group, box, tube, batch, actor, hands, sentry } from './armor.js'
-import { castle, atmosphere } from './castle.js'
+import { castle, atmosphere, emberMap } from './castle.js'
 import { wetPaving } from './reflections.js'
 import { realms } from './modes.js'
 import { wilderness, sky, effects } from './realms.js'
@@ -84,6 +84,84 @@ function buildYard(scene, tex, game) {
         const tile = box(block, floor, x, -0.059, z, 7.975, 0.118, 7.975)
         tile.rotation.y = (j % 4) * pi * 0.5
       }
+  }
+  // In the high camera, cut away the roofs and expose the stone plinth.
+  const footing = surface(0x54463a, 0.06, 0.9, tex.brick)
+  const edging = surface(0xd99c47, 0.56, 0.55)
+  const oak = surface(0x382625, 0.02, 0.84, tex.oak)
+  const steps = surface(0xa28e78, 0.13, 0.87, tex.brick)
+  const bronze = surface(0x775741, 0.53, 0.54, tex.iron)
+  const fire = new T.MeshBasicMaterial({
+    color: realm === 'ice' ? 0xb6ecff : 0xffb65d,
+    toneMapped: false,
+  })
+  const radiance = new T.MeshBasicMaterial({
+    color: realm === 'ice' ? 0x44ceff : 0xff7728,
+    map: emberMap(),
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.85,
+  })
+  radiance.userData.glow = true
+  for (const m of [footing, edging, oak, steps, bronze, fire, radiance]) m.userData.plinth = true
+  if (rim) rim.userData.rift = true
+  box(block, footing, 0, -1.95, 0, 520, 1, 520)
+  box(block, oak, 0, -0.77, 0, size + 3.4, 1.4, size + 3.4)
+  for (let j = 0; j < 4; j++) {
+    const edge = group(block)
+    edge.rotation.y = (j * pi) / 2
+    // The camera looks through the high curtain wall onto the lower
+    // courses, stairs and lit braziers outside the playable squares.
+    for (let i = 0; i < 4; i++) {
+      const run = size + 5 + 2 * i
+      box(edge, i === 0 ? steps : footing, 0, -0.59 - i * 0.25, size / 2 + 2.4 + i, run, 0.46, 0.984)
+    }
+    const radius = size / 2 + 9
+    for (let j = -2; j <= 2; j++) {
+      const base = group(edge, (radius * j) / 2, -1.24, radius)
+      if (j < 2) {
+        for (let n = 0; n < 3; n++) {
+          const pos = ((n + 0.5) * radius) / 6
+          box(base, steps, pos, 0.46, 0, radius / 6 - 0.08, 0.94, 2.56)
+          box(base, footing, pos, 1.13, 0, radius / 6 - 0.04, 0.46, 2.81)
+        }
+      }
+      if (j === 2) continue
+      for (const [y, r, h] of [
+        [0.21, 3, 0.76],
+        [0.84, 2.63, 0.54],
+        [1.93, 2.13, 1.74],
+        [2.98, 2.57, 0.41],
+      ])
+        tube(base, steps, 0, y, 0, r, r, h, 8)
+      tube(base, bronze, 0, 3.74, 0, 1.91, 1.15, 1.17, 12)
+      tube(base, fire, 0, 4.43, 0, 1.39, 1.68, 0.28, 12)
+      for (let k = 0; k < 9; k++) {
+        const ang = (k * 2 * pi) / 9
+        tube(
+          base,
+          fire,
+          Math.cos(ang) * 0.85,
+          4.83,
+          Math.sin(ang) * 0.85,
+          0,
+          0.56,
+          1.6 + Math.sin(k) * 0.71,
+          5,
+        )
+      }
+      const halo = new T.Mesh(new T.PlaneGeometry(18, 18), radiance)
+      halo.rotation.x = -pi / 2
+      halo.position.y = 6.03
+      base.add(halo)
+    }
+    for (const r of [0.12, 1.18, 1.53])
+      box(edge, edging, 0, -0.03, size / 2 + r, size + 2 * r, 0.11, 0.12)
+    for (let k = 0; k <= size; k += 2) {
+      const scale = k % 8 === 0 ? 0.51 : 0.18
+      box(edge, edging, k - size / 2, 0, size / 2 + 0.68, scale, 0.09, scale).rotation.y = pi / 4
+    }
   }
   if (realm !== 'court') wilderness(block, tex, realm === 'ice')
   block.sites = castle(block, tex, { wall, stone, aged, roof, gold, dark }, realm)
@@ -272,6 +350,17 @@ export class Arena {
       0.87,
       6,
     ).rotation.x = Math.PI / 2
+    this.star = group()
+    const violet = new T.MeshBasicMaterial({ color: 0xda77ff, toneMapped: false })
+    this.star.add(new T.Mesh(new T.IcosahedronGeometry(0.144, 1), violet))
+    for (const side of [-1, 1]) {
+      const arc = new T.Mesh(
+        new T.TorusGeometry(0.19, 0.013, 5, 18),
+        new T.MeshBasicMaterial({ color: 0xffeaff }),
+      )
+      arc.rotation.y = side * 0.66
+      this.star.add(arc)
+    }
     this.bolt = group()
     const projectile = new T.MeshBasicMaterial({ color: 0xffea9e })
     box(this.bolt, projectile, 0, 0, 0, 0.037, 0.034, 0.64)
@@ -304,7 +393,7 @@ export class Arena {
       this.yard.removeFromParent()
       for (const m of this.yard.children) {
         m.geometry.dispose()
-        if (m.material.userData.tile) m.material.map.dispose()
+        if (m.material.userData.tile || m.material.userData.glow) m.material.map.dispose()
         m.material.dispose()
       }
       if (this.sky) {
@@ -395,24 +484,47 @@ export class Arena {
   mount(game, index, duel, settings, options = []) {
     this.resize(settings)
     this.setField(game)
+    this.field = !duel && game.field
+    this.camera.far = this.field ? 1200 : 215
+    this.camera.near = this.field ? 1 : 0.033
+    this.camera.updateProjectionMatrix()
+    this.air?.show(!this.field)
+    if (this.sky) this.sky.visible = !this.field
+    this.climate.visible = !this.field
+    for (const m of this.yard.children) {
+      const { plinth, tile, rift } = m.material.userData
+      m.visible = this.field ? !!(plinth || tile || rift) : !plinth
+    }
+    this.renderer.toneMappingExposure = this.field ? 1.42 : 1.04
+    this.fill.intensity = this.field ? 2.2 : this.soft ? 1.43 : 0.76
+    this.size = game.layout === 'rush' ? 24 : 32
+    this.reverse = game.player === 'b'
+    this.scene.fog.density = this.field
+      ? 0.002
+      : this.realm === 'ice'
+        ? 0.015
+        : this.realm === 'fire'
+          ? 0.016
+          : 0.0118
     const [x, z] = loc(index)
     this.base = { x, z }
     this.climate.position.set(x, 0, z)
     this.samples = 0
     this.elapsed = 0
     this.prevTime = 0
-    this.sun.position.set(-85, 34, -25)
+    this.sun.position.set(-85, this.field ? 76 : 34, -25)
     this.sun.target.position.set(0, 0, 0)
     const s = this.static
     s.clear()
     this.local.clear()
     this.local.position.set(x, 0, z)
     this.local.add(this.border)
+    this.border.visible = !this.field || game.turn === game.player
     this.hands?.root.removeFromParent()
     this.targets = []
     this.watchers = []
     game.board.forEach((piece, i) => {
-      if (!piece || index === i || (duel && i === game.pending.from)) return
+      if (!piece || (!this.field && index === i) || (duel && i === game.pending.from)) return
       const [px, pz] = loc(i)
       if (!this.staticCache[piece]) {
         const obj = sentry(piece, this.pal[side(piece)])
@@ -423,26 +535,27 @@ export class Arena {
       }
       const model = this.staticCache[piece].clone()
       model.position.set(px, 0, pz)
+      model.scale.multiplyScalar(this.field ? 2.58 : 1.19)
       model.rotation.y = side(piece) === 'w' ? pi : 0
       s.add(model)
-      this.watchers.push({ model, index: i, home: model.rotation.y })
       const spot = this.shade.clone()
       spot.position.set(px, 0.016, pz)
+      if (this.field) spot.scale.setScalar(2.5)
       s.add(spot)
-      if (!duel && side(piece) === game.player)
+      this.watchers.push({ model, spot, index: i, home: model.rotation.y })
+      if (this.field && game.log.at(-1)?.to === i) {
+        const latest = this.ring.clone()
+        latest.position.set(px, 0.022, pz)
+        latest.scale.setScalar(3.7)
+        s.add(latest)
+      }
+      if (!duel && !this.field && side(piece) === game.player)
         this.targets.push({ i, x: px, z: pz, friend: true, piece })
     })
-    if (!duel)
-      for (const i of options) {
-        const [px, pz] = loc(i)
-        const ring = this.ring.clone()
-        ring.position.set(px, 0.026, pz)
-        s.add(ring)
-        this.targets.push({ i, x: px, z: pz, piece: game.board[i] })
-      }
+    if (!duel) this.destinations(game, options)
     const p = duel ? duel.me.p : game.board[index]
     this.hands = this.handCache[p] ??= hands(p.toLowerCase(), this.pal[side(p)])
-    this.camera.add(this.hands.root)
+    if (!this.field) this.camera.add(this.hands.root)
     this.hands.root.rotation.y = pi
     this.vfx = []
     if (duel) {
@@ -453,14 +566,85 @@ export class Arena {
       for (let j = 0; j < 4; j++) {
         const bolt = this.bolt.clone(),
           magic = this.magic.clone(),
+          star = this.star.clone(),
           line = this.warning.clone()
-        this.local.add(bolt, line, magic)
-        this.vfx.push({ bolt, line, magic })
+        this.local.add(bolt, line, magic, star)
+        this.vfx.push({ bolt, line, magic, star })
       }
     }
     this.low = 0
     this.flare.intensity = 0
     this.sparkTime = -1
+  }
+  destinations(game, options) {
+    this.rings = []
+    for (const i of options) {
+      const [px, pz] = loc(i)
+      const ring = this.ring.clone()
+      ring.position.set(px, 0.026, pz)
+      if (this.field) ring.scale.setScalar(game.board[i] ? 3.8 : 2.8)
+      this.static.add(ring)
+      this.rings.push(ring)
+      this.targets.push({ i, x: px, z: pz, piece: game.board[i] })
+    }
+  }
+  select(game, index, options) {
+    const [x, z] = loc(index)
+    this.local.position.set(x, 0, z)
+    for (const ring of this.rings) ring.removeFromParent()
+    this.targets = []
+    this.destinations(game, options)
+    this.renderer.render(this.scene, this.camera)
+  }
+  // Fit the near corners and the far rank in perspective, leaving the
+  // bottom strip for controls. The ray used for a drop uses this same camera.
+  fieldCamera() {
+    const cam = this.camera
+    const pitch = cam.aspect < 1 ? 1.13 : 0.94
+    const tangent = Math.tan(0.33)
+    const inset = innerHeight < 510 ? 0.265 : 0.196
+    const distance =
+      this.size *
+      (Math.cos(pitch) +
+        Math.max(1.045 / (tangent * cam.aspect), Math.sin(pitch) / (tangent * (1 - inset))))
+    cam.fov = (0.66 * 180) / pi
+    cam.position.set(0, distance * Math.sin(pitch), (this.reverse ? -1 : 1) * distance * Math.cos(pitch))
+    cam.rotation.set(-pitch, this.reverse ? pi : 0, 0, 'YXZ')
+    cam.updateProjectionMatrix()
+    const far = (this.size * Math.sin(pitch)) / ((distance + this.size * Math.cos(pitch)) * tangent)
+    const near = (this.size * Math.sin(pitch)) / ((distance - this.size * Math.cos(pitch)) * tangent)
+    cam.projectionMatrix.elements[9] = -(near - far) / 2 - (cam.aspect < 0.95 ? 0.015 : 0.062)
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+    cam.updateMatrixWorld()
+  }
+  pick(x, y) {
+    // Prefer a fighter's silhouette to the paving visible behind its head.
+    const pos = new T.Vector3()
+    for (const { model, index } of this.watchers) {
+      pos.copy(model.position).project(this.camera)
+      const dx = Math.abs(((pos.x + 1) * innerWidth) / 2 - x)
+      const base = ((1 - pos.y) * innerHeight) / 2
+      pos.copy(model.position).addScaledVector(T.Object3D.DEFAULT_UP, 4.8).project(this.camera)
+      const top = ((1 - pos.y) * innerHeight) / 2
+      if (dx < Math.max(8, (base - top) * 0.44) && y >= top && y <= base) return index
+    }
+    pos.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(this.camera)
+    const dir = pos.sub(this.camera.position)
+    const ground = this.camera.position.clone().addScaledVector(dir, -this.camera.position.y / dir.y)
+    if (Math.max(Math.abs(ground.x), Math.abs(ground.z)) >= this.size) return -1
+    return Math.floor(ground.x / 8 + 4) + 8 * Math.floor(ground.z / 8 + 4)
+  }
+  move({ from, to }, t, view) {
+    const [x, z] = loc(from),
+      [endX, endZ] = loc(to)
+    const moving = this.watchers.find((w) => w.index === from)
+    if (moving) {
+      moving.model.position.set(x + (endX - x) * t, Math.sin(t * pi) * 0.56, z + (endZ - z) * t)
+      moving.spot.position.set(moving.model.position.x, 0.016, moving.model.position.z)
+    } else {
+      view.x = (endX - x) * t
+      view.z = (endZ - z) * t
+    }
   }
   draw(duel, view, time, settings, fall = 0) {
     // Keep the full silhouettes framed at the approach, then widen the
@@ -468,7 +652,7 @@ export class Arena {
     const framing = duel && this.camera.aspect > 1.12
     const closeness = framing && settings.motion ? Math.min(1, Math.max(0, (duel.dist - 1.6) / 1.55)) : 0
     const goal = Math.max(50, settings.fov - 10 * closeness)
-    const shift = (goal - this.camera.fov) * (time === 0 ? 1 : 0.12)
+    const shift = this.field ? 0 : (goal - this.camera.fov) * (time === 0 ? 1 : 0.12)
     if (Math.abs(shift) > 0.005) {
       this.camera.fov += shift
       this.camera.updateProjectionMatrix()
@@ -494,7 +678,8 @@ export class Arena {
       cam.rotation.z += impulse * impulse * (f.flash ? -0.042 : 0.016)
       cam.position.y -= impulse * (f.flash ? 0.049 : 0.014)
     }
-    this.hands.pose(f, time, cam.aspect, this.camera.fov)
+    if (this.field) this.fieldCamera()
+    else this.hands.pose(f, time, cam.aspect, this.camera.fov)
     this.flare.intensity *= 0.74
     for (const spark of this.sparks) {
       const age = time - this.sparkTime
@@ -511,13 +696,16 @@ export class Arena {
       this.foeShade.position.set(b.x, 0.016, b.z)
       this.enemy.root.rotation.y = b.dir
       this.enemy.pose(b, time, duel.won ? fall : 0)
-      this.vfx.forEach(({ bolt, line, magic }, i) => {
+      this.vfx.forEach(({ bolt, line, magic, star }, i) => {
         const o = duel.bolts[i]
         line.visible = !!o && o.delay > 0
         magic.visible = !!o?.frost
-        bolt.visible = !!o && !line.visible && !o.frost
+        star.visible = !!o?.astral
+        bolt.visible = !!o && !line.visible && !o.frost && !o.astral
         if (!o) return
         bolt.position.set(o.x, o.y, o.z)
+        star.position.copy(bolt.position)
+        star.rotation.set(time * 3, o.dir, time * 2)
         magic.position.copy(bolt.position)
         magic.rotation.y = o.dir
         line.position.set(0, 0.022, 0)
@@ -534,9 +722,10 @@ export class Arena {
       model.rotation.z = 0.011 * a
     }
     this.fx(duel, time, this.realm, settings.motion)
-    this.air?.update(time, cam, settings.motion)
+    if (!this.field) this.air?.update(time, cam, settings.motion)
     if (this.mirror)
       this.mirror.visible =
+        !this.field &&
         settings.quality > 0 &&
         this.scale > 0.68 &&
         (!matchMedia('(pointer:coarse)').matches || settings.quality === 2)
@@ -561,7 +750,7 @@ export class Arena {
     const a = d.me,
       b = d.foe
     this.flare.position.set(this.base.x + (a.x + b.x) / 2, 1.33, this.base.z + (a.z + b.z) / 2)
-    this.flare.intensity = 12
+    this.flare.intensity = 4.5
     this.sparkTime = performance.now() / 1000
     for (const spark of this.sparks) {
       const v = new T.Vector3(
@@ -573,13 +762,30 @@ export class Arena {
       spark.rotation.set(Math.random() * pi, Math.random() * pi, 0)
     }
   }
+  badges() {
+    const pos = new T.Vector3()
+    return this.watchers.map(({ model, index }) => {
+      pos.copy(model.position)
+      pos.z += (this.reverse ? -1 : 1) * 1.82
+      pos.project(this.camera)
+      return { index, x: (1 + pos.x) * 50, y: (1 - pos.y) * 50 }
+    })
+  }
   labels() {
     const v = new T.Vector3()
     return this.targets
       .map((t) => {
-        v.set(t.x, t.piece ? 2.57 : 0.33, t.z).project(this.camera)
+        v.set(t.x, this.field ? 0.08 : t.piece ? 2.57 : 0.33, t.z).project(this.camera)
         return { ...t, left: (1 + v.x) * 50, top: (1 - v.y) * 50, depth: v.z }
       })
-      .filter((t) => t.depth < 1 && t.depth > 0 && t.left > 2 && t.left < 98 && t.top > 10 && t.top < 88)
+      .filter(
+        (t) =>
+          t.depth < 1 &&
+          t.depth > 0 &&
+          t.left > 2 &&
+          t.left < 98 &&
+          t.top > (this.field ? 2 : 10) &&
+          t.top < 88,
+      )
   }
 }

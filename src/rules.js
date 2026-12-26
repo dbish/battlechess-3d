@@ -39,11 +39,16 @@ export function newGame(player = 'w', level = 1, layout = 'classic', realm = 'co
 }
 export function training(a, b, defend, level, open, realm = 'court') {
   const g = newGame(defend ? 'b' : 'w', level)
-  g.board.fill('')
-  if (a !== 'k') g.board[56] = 'K'
-  if (b !== 'k') g.board[1] = 'k'
+  // Both ranks watch practice. Relocate the two combatants and the
+  // supporting bishop, keeping every fighter on exactly one square.
+  g.board[g.board.indexOf(a.toUpperCase())] = ''
+  g.board[g.board.indexOf(b)] = ''
+  g.board[g.board.lastIndexOf('B')] = 'P'
   g.board[54] = 'B'
-  if (!open) g.board[45] = 'P'
+  if (!open) {
+    g.board[g.board.indexOf('P')] = ''
+    g.board[45] = 'P'
+  }
   g.board[36] = a.toUpperCase()
   g.board[27] = b
   g.realm = realm

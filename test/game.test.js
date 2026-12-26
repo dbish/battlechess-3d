@@ -12,7 +12,7 @@ import {
   danger,
   pieces,
 } from '../src/rules.js'
-import { Duel } from '../src/combat.js'
+import { Duel, duration, rallyChance } from '../src/combat.js'
 
 test('opening moves, occupied lanes and movement after the first turn', () => {
   const g = newGame()
@@ -122,7 +122,7 @@ test('front parry, unguarded back and timed defender advantage', () => {
   assert.equal(d.foe.hp, 2)
   for (const defend of [false, true]) {
     const q = setup('n', 'r', defend)
-    advance(q, 1510)
+    advance(q, duration * 100 + 1)
     assert.equal(q.won, defend)
   }
 })
@@ -142,7 +142,7 @@ test('every pairing and role has bounded movement and a finite result', () => {
     for (const b of pieces)
       for (const def of [true, false]) {
         const d = new Duel(training(a, b, def, 1, true))
-        for (let i = 0; i < 1510 && !d.done; i++) {
+        for (let i = 0; i < duration * 100 + 1 && !d.done; i++) {
           d.step(0.01, {
             assist: true,
             forward: d.dist > 1.7 ? 1 : 0,
@@ -215,7 +215,7 @@ test('frost lance reloads and roots without wounding, blocked by a guard or a si
     d.me.load = 1
     d.decide = () => ({ guard: evasion === 'guard', right: evasion === 'step' ? 1 : 0 })
     d.step(0.01, { skill: true })
-    advance(d, 66)
+    advance(d, 94)
     assert.equal(d.me.load, 0)
     assert.equal(d.foe.ice > 0, evasion === 'none')
     assert.equal(d.foe.hp, 3)
@@ -254,7 +254,7 @@ test('low sweeps slip under a standing guard but a crouched guard stops them', (
     d.decide = () => ({ guard: true, low })
     advance(d, 30)
     d.step(0.01, { strike: 0.1, cut: 'low' })
-    advance(d, 32)
+    advance(d, 43)
     assert.equal(d.foe.hp, low ? 3 : 2)
   }
 })
@@ -268,7 +268,7 @@ test('feint from wind-up, parry on a short tap, then counter faster', () => {
   d.hit(d.foe, d.me, d.me.dir, { height: 1.3 })
   assert.equal(d.stats.parries, 1)
   d.step(0.01, { strike: 0.1, cut: 'right' })
-  assert.ok(d.me.attack.wind < 0.16)
+  assert.ok(d.me.attack.wind < 0.25)
   assert.equal(d.me.counter, 0)
 })
 test('a single queued skill, dodge or cut fires at the end of recovery', () => {
@@ -304,4 +304,66 @@ test('arena rules change stamina, cooldowns and playable space', () => {
   fire.me.x = fire.me.z = 1
   advance(fire, 50)
   assert.ok(!fire.me.burning && fire.me.energy > 85)
+})
+
+test('practice moves the two fighters into the arena without thinning either army', () => {
+  for (const a of pieces)
+    for (const b of pieces)
+      for (const open of [true, false]) {
+        const g = training(a, b, false, 1, open)
+        assert.deepEqual([...g.board].sort(), newGame().board.sort())
+        assert.equal(g.board[36], a.toUpperCase())
+        assert.equal(g.board[27], b)
+        assert.equal(support(g.board, g.pending, 'w') >= 0, open)
+      }
+})
+test('astral fire is a ranged heavy strike with a visible, avoidable projectile', () => {
+  for (const defense of ['none', 'guard', 'dodge']) {
+    const d = setup('q', 'p')
+    d.step(0.01, { strike: 0.5 })
+    assert.equal(d.me.attack.kind, 'astral')
+    advance(d, 82)
+    assert.ok(d.bolts[0].astral)
+    assert.equal(d.foe.hp, 3)
+    d.decide = () => ({ guard: defense === 'guard', right: defense === 'dodge' ? 1 : 0 })
+    advance(d, 55)
+    assert.equal(d.foe.hp, defense === 'none' ? 2 : 3)
+  }
+})
+test('a pawn can turn a clean counter into a recharge, never a free wound through guard', (t) => {
+  const d = setup('p', 'q')
+  assert.equal(rallyChance(d.me, d.foe), 0.26)
+  assert.equal(rallyChance(d.foe, d.me), 0.08)
+  d.me.hp = 1
+  assert.equal(rallyChance(d.me, d.foe), 0.36)
+  t.mock.method(Math, 'random', () => 0.12)
+  d.me.energy = 30
+  d.me.cool = 3
+  d.foe.guard = true
+  d.hit(d.me, d.foe, d.foe.dir, {})
+  assert.equal(d.me.energy, 30)
+  assert.equal(d.foe.hp, 3)
+  d.foe.guard = false
+  d.hit(d.me, d.foe, d.foe.dir, {})
+  assert.equal(d.me.energy, 100)
+  assert.equal(d.me.cool, 0)
+  assert.equal(d.foe.hp, 2)
+  d.me.energy = 37
+  advance(d, 120)
+  d.me.cool = 2
+  d.hit(d.me, d.foe, d.foe.dir, {})
+  assert.equal(d.me.cool, 2)
+  assert.equal(d.foe.hp, 1)
+})
+test('ordinary enemy attacks have enough warning and a response gap on all levels', () => {
+  for (const t of pieces)
+    for (const level of [0, 1, 2]) {
+      const d = new Duel(training('p', t, false, level, false))
+      advance(d, 120)
+      assert.equal(d.me.hp, 3)
+      d.start(d.foe, 'light', 0.2)
+      assert.ok(d.foe.attack.wind > 0.63)
+      d.damage(d.me, d.foe)
+      assert.ok(d.me.ward > 1)
+    }
 })

@@ -451,7 +451,7 @@ function horizon(tex) {
   sky.rotation.y = -0.21
   return sky
 }
-function emberMap() {
+export function emberMap() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 96
   const c = canvas.getContext('2d')
@@ -607,6 +607,9 @@ export function atmosphere(parent, tex, sites) {
   )
   world.add(motes)
   return {
+    show(visible) {
+      world.visible = visible
+    },
     update(time, cam, motion) {
       const t = motion ? time : 0
       motes.visible = motion && court

@@ -1,6 +1,7 @@
-import { Duel } from '../src/combat.js'
+import { Duel, duration } from '../src/combat.js'
 import { pieces, training } from '../src/rules.js'
 let seed = 29221
+const highlights = {}
 Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
 for (let l = 0; l < 3; l++)
   for (let tactic of ['stand', 'attack', 'mix']) {
@@ -11,8 +12,11 @@ for (let l = 0; l < 3; l++)
       let won = 0,
         count = 0
       for (const b of pieces)
-        for (let j = 0; j < 9; j++) {
-          const d = new Duel(training(a, b, false, l, false, ['court', 'ice', 'fire'][j % 3]))
+        for (let j = 0; j < 18; j++) {
+          const defend = j >= 9
+          const d = new Duel(
+            training(defend ? b : a, defend ? a : b, defend, l, false, ['court', 'ice', 'fire'][j % 3]),
+          )
           let i = 0
           while (!d.done) {
             let c = { assist: true }
@@ -29,7 +33,11 @@ for (let l = 0; l < 3; l++)
             d.step(1 / 60, c)
             i++
           }
-          lengths.push(12 - d.time)
+          if (l === 1 && tactic === 'mix' && ((a === 'p' && b === 'q') || (a === 'q' && b === 'p'))) {
+            const key = a + ' vs ' + b
+            highlights[key] = (highlights[key] || 0) + Number(d.won)
+          }
+          lengths.push(duration - d.time)
           total += +d.won
           won += +d.won
           count++
@@ -45,6 +53,7 @@ for (let l = 0; l < 3; l++)
       'median s',
       lengths[lengths.length / 2].toFixed(2),
       'timeouts',
-      lengths.filter((x) => x >= 12).length,
+      lengths.filter((x) => x >= duration).length,
     )
   }
+console.log('Knight difficulty, mixed tactics, wins out of 18 per pairing', highlights)

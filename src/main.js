@@ -28,7 +28,9 @@ import {
   asSide,
 } from './rules.js'
 import { realms, boards, squares } from './modes.js'
-import { classes, Duel } from './combat.js'
+import { Arena } from './arena.js'
+import { BasicDuel } from './basic.js'
+import { classes, Duel, duration, rallyChance } from './combat.js'
 
 const $ = (id) => document.getElementById(id)
 const ui = $('ui'),
@@ -50,14 +52,16 @@ let game = null,
   duel,
   view,
   arena,
-  loading
+  travel,
+  fieldDrag,
+  basic = false
 let saved = read('match')
 let setup = {
   realm: 'court',
   layout: 'classic',
   hero: 'q',
   player: 'w',
-  pov: true,
+  pov: 'field',
   level: 1,
   a: 'p',
   b: 'r',
@@ -143,6 +147,8 @@ const touch = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints
 function release() {
   ui.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
   if ($('knob')) $('knob').style.transform = ''
+  fieldDrag = null
+  $('carried')?.remove()
   pad = null
   drag = null
   held.low = held.guard = false
@@ -175,13 +181,24 @@ function close() {
     if (pausedFrom === 'pause') return pause()
     if (pausedFrom === 'ready') return ready()
   }
-  if (['promotion', 'over', 'report', 'error'].includes(panel)) return
+  if (['promotion', 'over', 'report'].includes(panel)) return
   if (panel === 'ready') return pause()
   if (phase === 'home' || (panel === 'practice' && duel?.done)) return menu()
   if (panel === 'pause') return resume()
   clear()
 }
 function menu() {
+  if (phase === 'load') {
+    ++loadId
+    arena?.renderer?.dispose()
+    arena = null
+  }
+  if (basic) {
+    basic = false
+    arena = null
+  }
+  travel = null
+  skipBrief = false
   release()
   clear()
   cancelAnimationFrame(frame)
@@ -294,8 +311,9 @@ function setupPanel(practice) {
         'Starting view',
         'pov',
         [
-          [true, icon('Eye', 18) + ' First person'],
-          [false, icon('Map', 17) + ' Tactical map'],
+          ['field', '3D field'],
+          [true, 'First person'],
+          [false, 'Map'],
         ],
         setup.pov,
       )}${diff}</div><div>${realmPicker()}${layoutPicker()}</div></div>
@@ -338,20 +356,21 @@ function guide() {
     ['Esc / P', 'Pause'],
   ]
   const pages = [
-    `<p><strong>Defeat the opposing king.</strong> Select a piece and then a highlighted square. Use the map or switch to first person to move at ground level. White moves first.</p>
+    `<p><strong>Defeat the opposing king.</strong> Drag a fighter onto a gold ring or tap a fighter and its destination. Red rings start duels. Switch to first person to walk with WASD or the stick. Aim and press E to move, or use a destination marker. White moves first.</p>
  <p>Pieces move as in chess, with no castling or en passant. Check is a warning. Kings can fight and may move into danger. A pawn reaching the far rank can promote.</p>
  <p>Captures start a duel. The winner holds the square and the loser is removed. Wounds reset. Three identical positions or a side with no moves ends the match in a draw.</p>`,
-    `<p>Land three hits or lead after 12 seconds. Ties favor the defender. Guard in the direction of the attack and watch your stamina. A heavy strike drains more guard. The thin bar under your rival’s health shows their stamina.</p>
+    `<p>Land three hits or lead after ${duration} seconds. Ties favor the defender. Guard in the direction of the attack and watch your stamina. A heavy strike drains more guard. The thin bar under your rival’s health shows their stamina.</p>
  <div class="keys">${keyRows.map(([key, text]) => `<div><kbd>${key}</kbd>${text}</div>`).join('')}</div>
  <p>Call a bishop on a clear diagonal once per fight. Step away from the orange line. The bolt stuns either fighter, even you. On touchscreens, drag left to walk and right to look.</p>`,
     `<p><strong>Direct the blade.</strong> Hold Strike and swipe on the button or drag the mouse, then release. Up thrusts for reach. Down cuts low under a high guard. Left and right sweep from opposite sides. Hold for 0.36 s to add weight.</p>
-    <p><strong>Mix your attacks.</strong> Skilled opponents learn repeated cuts. Tap guard during an early wind-up to feint. Time a parry just before impact, then strike for a fast counter. Land another hit within 1.2 s to chain. A heavy strike drains extra guard.</p>
+    <p><strong>Mix your attacks.</strong> Skilled opponents learn repeated cuts. Tap guard during an early wind-up to feint. Time a parry just before impact, then strike for a fast counter. Land another hit within 2.1 s to chain. A heavy strike drains extra guard.</p>
+    <p><strong>Second wind.</strong> A clean hit can refill stamina, reload and refresh your skill once per fight. The chance starts at 8%, rises by 6 points per power tier above you, and gets 10 more on your last heart.</p>
     <p><strong>Control space.</strong> Move sideways and dodge to flank. Guard or sidestep a frost lance. Retreat when a violet queen blinks. On Frostveil, cross the blue rune to recharge. On Cinderfall, stay inside the shrinking ring.</p>
     <p>On phones, use the left stick to move. Drag the right side to aim. Tap or swipe the sword to attack. Landscape gives you a wider view.</p>`,
     pieces
       .map(
         (t) =>
-          `<div class="role">${figure(t.toUpperCase())}<div><strong>${names[t]} · ${classes[t].kit}</strong><p>${classes[t].skill} — ${classes[t].tip}</p></div></div>`,
+          `<div class="role">${figure(t.toUpperCase())}<div><strong>${names[t]} · ${classes[t].kit} · Power ${classes[t].power}</strong><p>${classes[t].skill} — ${classes[t].tip}</p></div></div>`,
       )
       .join(''),
   ]
@@ -422,6 +441,7 @@ function resume() {
   if (phase === 'map') map()
 }
 function begin(g) {
+  travel = null
   clear()
   game = g
   game.realm ??= 'court'
@@ -434,11 +454,11 @@ function begin(g) {
   save()
   if (game.pending?.outcome != null) return finishMove(game.pending, game.pending.outcome)
   if (game.pending) return enter(true)
-  if (game.pov && g.turn === g.player) return enter(false)
+  if (game.pov) return enter(false)
   map()
 }
 function choose(i) {
-  if (game.turn !== game.player || panel) return
+  if (game.turn !== game.player || panel || travel) return
   const board = game.board
   if (side(board[i]) === game.player) {
     selected = selected === i && phase === 'map' ? -1 : i
@@ -459,6 +479,11 @@ function playMove(m) {
     game.pending = m
     save()
     enter(true)
+  } else if (phase === 'view' && settings.motion) {
+    release()
+    travel = { ...m, elapsed: 0 }
+    $('markers').replaceChildren()
+    $('moveHint').textContent = label(game.board[m.from]) + ' → ' + square(m.to)
   } else finishMove(m, true)
 }
 function finishMove(m, won, upgrade) {
@@ -477,10 +502,12 @@ function finishMove(m, won, upgrade) {
   resolve(game, m, won, upgrade)
   save()
   sound('move')
-  selected = -1
+  if (side(game.board[m.to]) === game.player) selected = m.to
+  else if (side(game.board[selected]) !== game.player) selected = -1
   aiDue = 0
   duel = null
-  if (!game.result && game.pov && game.turn === game.player) return enter(false)
+  if (!game.result && game.pov) return enter(false)
+  selected = -1
   map()
   if (game.result) {
     const { winner, reason } = game.result
@@ -496,6 +523,7 @@ function finishMove(m, won, upgrade) {
   }
 }
 function map() {
+  travel = null
   release()
   clear()
   phase = 'map'
@@ -556,7 +584,7 @@ function map() {
  <div class="boardMeta">${realms[game.realm].name} · ${boards[game.layout].name}</div><div class="past"><div class="eyebrow">Move history</div><ol>${movesMade || '<li>White moves first.</li>'}</ol></div>
  <div class="legend"><span>● &nbsp;Move</span><span>◯ &nbsp;Duel</span><span>✦ &nbsp;Support</span></div>
  <div class="mapButtons"><button data-act="threats" aria-pressed="${threats}" class="sub">${icon('Shield', 17)} ${threats ? 'Hide' : 'Show'} threats</button>
- <button data-act="view" class="sub" ${human ? '' : 'disabled'}>${icon('Eye', 18)} First person <kbd>Tab</kbd></button></div></aside></div></section>`
+ <button data-act="view" class="sub" ${human ? '' : 'disabled'}>${icon('Eye', 18)} 3D view <kbd>Tab</kbd></button></div></aside></div></section>`
   if (!human && !game.result) {
     const now = performance.now()
     aiDue = now + 380
@@ -580,6 +608,7 @@ let flashUntil = 0,
 function feedback(kind, f) {
   const mine = f === duel.me
   const words = {
+    rally: mine ? 'Second wind · Recharged' : 'Enemy recharged',
     block: mine ? 'Blocked' : 'Guarded',
     miss: mine ? 'Miss' : '',
     break: mine ? 'Guard broken' : 'Guard shattered',
@@ -600,7 +629,7 @@ function feedback(kind, f) {
     navigator.vibrate(kind === 'parry' ? 14 : 28)
   if (['block', 'hit', 'parry', 'break', 'stun'].includes(kind)) arena.flash(duel)
   if (!words[kind]) return
-  flashUntil = performance.now() + 580
+  flashUntil = performance.now() + 1050
   $('feedback').textContent = words[kind]
   $('feedback').className = mine && ['stun', 'break', 'exhaust', 'hit'].includes(kind) ? 'red' : ''
 }
@@ -616,7 +645,7 @@ function mobileControls(fight) {
  }`
 }
 function miniBoard() {
-  const options = targets(game.board, selected)
+  const options = game.turn === game.player ? targets(game.board, selected) : []
   const last = game.log.at(-1)
   const recent = last
     ? label(last.attacker) +
@@ -648,14 +677,31 @@ function miniBoard() {
 function hud() {
   const fight = phase === 'duel',
     p = fight ? duel.me.p : game.board[selected]
+  const field = !fight && game.field
+  const last = game.log.at(-1)
+  const underThreat =
+    !fight && danger(game.board, game.player).has(game.board.indexOf(asSide('k', game.player)))
+  const hint = fight
+    ? ''
+    : game.turn !== game.player
+      ? color(game.turn) + ' moves…'
+      : underThreat
+        ? 'Your king is under threat'
+        : !targets(game.board, selected).length
+          ? 'No moves here · Choose another fighter'
+          : field
+            ? 'Drag a fighter or tap a ring to move'
+            : touch
+              ? 'Drag to look · Tap a destination'
+              : 'WASD walk · Drag to look · E to move'
   const health = (f, id) =>
     `<div class="health">${figure(f.p)}<div><strong>${label(f.p)}</strong><div class="hearts" id="${id}">${hp(f.hp)}</div>${f === duel.foe ? '<div class="guardMeter"><i id="guardMeter"></i></div>' : ''}</div></div>`
-  ui.innerHTML = `<div class="hud ${fight ? 'fight' : 'scout'}">
+  ui.innerHTML = `<div class="hud ${fight ? 'fight' : field ? 'scout overview' : 'scout'}">
    <div class="vignette"></div><div class="look" id="look"></div>
    ${
      fight
        ? `<div id="damage"></div>
-     <div class="score">${health(duel.me, 'myHP')}<div id="timer">12</div>${health(duel.foe, 'theirHP')}</div>
+     <div class="score">${health(duel.me, 'myHP')}<div id="timer">${duration}</div>${health(duel.foe, 'theirHP')}</div>
      <div id="direction"></div><div id="cue"></div><div id="feedback"></div>
      <div id="condition"></div><div class="readiness">
        <div class="energy"><i id="stamina"></i></div><div id="reach"></div>
@@ -663,58 +709,112 @@ function hud() {
      </div>
      <div class="controls"><span><kbd>WASD</kbd> Move</span><span><kbd>Click</kbd> Strike</span><span><kbd>R</kbd> Guard</span><span><kbd>Space</kbd> Dodge</span><span><kbd>C</kbd> Duck</span></div>`
        : `<div class="portrait">${figure(p)}<span>${label(p)} · ${square(selected)}</span></div>
-     <div id="markers"></div>${miniBoard()}
-     <div class="scoutBottom"><p>${targets(game.board, selected).length ? 'Drag to look · Select a fighter or destination' : 'No moves here · Choose another fighter'}</p>
-     <button class="sub" data-act="cycle">${icon('ChevronsRight', 18)} Next fighter</button>
-     <button class="sub" data-act="map">${icon('Map', 18)} Tactical map <kbd>Tab</kbd></button></div>`
+     ${field ? `<div id="badges"></div>${last ? `<div class="turnNote">${label(last.attacker)} · ${square(last.from)} ${last.defender ? '×' : '→'} ${square(last.to)}</div>` : ''}` : ''}<div id="markers"></div>${field ? '' : miniBoard()}
+     <div class="scoutBottom"><p id="moveHint">${hint}</p>
+     <button class="sub" data-act="cycle">${icon('ChevronsRight', 16)} Next fighter</button>
+     <button class="sub" data-act="camera">${icon('Eye', 16)} ${field ? 'First person' : 'All pieces'}</button>
+     <button class="sub" data-act="map">${icon('Map', 16)} Map <kbd>Tab</kbd></button></div>`
    }
    <div class="cross"></div><div class="pauseBtn">${round('pause', 'Pause game', 'Pause')}</div>
    ${mobileControls(fight)}</div>`
 }
+function mountArena() {
+  const options = !duel && game.turn === game.player ? targets(game.board, selected) : []
+  arena.mount(game, duel ? duel.to : selected, duel, settings, options)
+  arena.draw(duel, view, 0, settings)
+}
+function useBasic(error) {
+  if (error) console.warn('Using basic graphics', error)
+  basic = true
+  arena?.renderer?.dispose()
+  arena = null
+  if (!duel) {
+    game.pov = false
+    save()
+    map()
+    toast('Using the map. Select 3D view to try again.')
+    return false
+  }
+  arena = new BasicDuel($('world'))
+  mountArena()
+  return true
+}
+function lostGraphics(event) {
+  event.preventDefault()
+  if (event.target !== arena?.renderer?.domElement) return
+  if (phase === 'load') return skipLoad()
+  if (phase === 'duel' || phase === 'view') {
+    if (useBasic()) {
+      if (panel === 'ready') ready()
+      else if (!panel && !duel.done) pause()
+      toast('Switched to basic graphics')
+    }
+  } else {
+    arena = null
+  }
+}
+function skipLoad() {
+  if (phase !== 'load') return
+  ++loadId
+  if (useBasic()) showArena()
+}
 async function enter(fight) {
+  const keepView = phase === 'view' && !fight && view?.index === selected
   release()
   clear()
   cancelAnimationFrame(frame)
+  travel = null
   phase = 'load'
   const id = ++loadId
-  ui.innerHTML = `<div class="loading">${ornament}<h2>Entering ${realms[game.realm || 'court'].name}</h2><div></div></div>`
   if (!fight && selected < 0) {
     const start = game.player === 'w' ? 52 : 12
     const last = game.log.findLast((m) => side(m.attacker) === game.player)?.to
     const playable = moves(game.board, game.player)
-    selected = [last, start, playable[0]?.from].find((i) => playable.some((m) => m.from === i))
+    selected =
+      [last, start, playable[0]?.from].find((i) => playable.some((m) => m.from === i)) ??
+      game.board.indexOf(asSide('k', game.player))
   }
+  duel = fight ? new Duel(game, feedback) : null
+  view = {
+    index: selected,
+    x: 0,
+    z: 0,
+    dir: keepView ? view.dir : game.player === 'w' ? Math.PI : 0,
+    pitch: keepView ? view.pitch : -0.075,
+    step: 0,
+  }
+  if (fight) duel.me.pitch = -0.082
+  if (!fight) {
+    game.pov = true
+    basic = false
+    save()
+  }
+  let deadline
   try {
-    if (!loading)
-      loading = import('./arena.js').then(async ({ Arena }) => {
-        const world = new Arena($('world'))
-        await world.ready
-        return world
-      })
-    arena = await loading
-    if (id !== loadId || phase !== 'load') return
-    duel = fight ? new Duel(game, feedback) : null
-    const i = fight ? duel.to : selected
-    view = { x: 0, z: 0, dir: game.player === 'w' ? Math.PI : 0, pitch: -0.075, step: 0 }
-    if (fight) duel.me.pitch = -0.082
-    if (!fight) {
-      game.pov = true
-      save()
+    if (!basic && (!arena || arena instanceof BasicDuel)) {
+      ui.innerHTML = `<div class="loading">${ornament}<h2>Entering ${realms[game.realm].name}</h2>
+        <button class="sub" data-act="basic">${fight ? 'Play with basic graphics' : 'Open tactical map'}</button>
+        <button class="sub" data-act="menu">Main menu</button><div></div></div>`
+      arena = new Arena($('world'))
+      arena.renderer.domElement.addEventListener('webglcontextlost', lostGraphics)
+      deadline = setTimeout(() => {
+        if (id === loadId) skipLoad()
+      }, 15000)
+      await arena.ready
+      if (id !== loadId || phase !== 'load') return
     }
-    arena.mount(game, i, duel, settings, fight ? [] : targets(game.board, i))
-    arena.draw(duel, view, 0, settings)
+    if (basic && !arena) arena = new BasicDuel($('world'))
+    mountArena()
   } catch (error) {
-    console.error(error)
-    loading = null
-    dialog(
-      'error',
-      'Courtyard unavailable',
-      `<p>Enable WebGL 2 and hardware acceleration, then try again. Check that your browser can load the game assets.</p>${button(fight ? 'retry' : 'view', 'Retry', 'RotateCcw', true)}${fight ? '' : button('fallback', 'Tactical map', 'Map')}${button('menu', 'Main menu', 'Home')}`,
-      'Graphics',
-      true,
-    )
-    return
+    if (id !== loadId || phase !== 'load') return
+    if (!useBasic(error)) return
+  } finally {
+    clearTimeout(deadline)
   }
+  showArena()
+}
+function showArena() {
+  const fight = !!duel
   $('world').hidden = false
   $('home').hidden = true
   phase = fight ? 'duel' : 'view'
@@ -724,9 +824,11 @@ async function enter(fight) {
     if (skipBrief) {
       skipBrief = false
       duel.started = true
-      previous = performance.now()
     } else ready()
-  } else markers()
+  } else {
+    aiDue = game.turn !== game.player ? performance.now() + 420 : 0
+    markers()
+  }
   previous = performance.now()
   frame = requestAnimationFrame(loop)
 }
@@ -743,8 +845,8 @@ function ready() {
     'ready',
     names[me.t] + ' vs ' + names[foe.t],
     `
-  <p>${me.stats.kit} · ${me.stats.skill}</p>
-  <p class="hint">${me.stats.tip} ${assist}</p><div class="arenaRule">${realms[game.realm].name} · ${realms[game.realm].rule}</div>
+  <p>${basic ? 'Basic graphics · ' : ''}${me.stats.kit} · ${me.stats.skill}</p>
+  <p class="hint">${me.stats.tip} ${assist}</p><p class="odds">Power ${me.stats.power} vs ${foe.stats.power} · ${Math.round(rallyChance(me, foe) * 100)}% second wind on hit</p><div class="arenaRule">${realms[game.realm].name} · ${realms[game.realm].rule}</div>
   <div class="duelkeys">${touch ? 'Left stick moves · Swipe Strike to aim a cut' : 'WASD move · Drag strike · R guard · E skill' + (myLine ? ' · Q call' : '')}</div>
   ${button('fight', 'Fight', 'Swords', true)}<button class="instructions" data-act="guide">How to play</button>`,
     game.run
@@ -795,28 +897,44 @@ function meters(now) {
     el.style.transform = 'scaleX(' + Math.max(0, f.energy / 100) + ')'
     el.classList.toggle('depleted', f.energy < 25)
   }
-  $('damage').style.opacity = me.flash * 2.65
+  $('damage').style.opacity = me.flash * 1.35
   const visible = Math.abs(off) < 0.96
   text('direction', visible ? '' : off > 0 ? '◀' : '▶')
   $('direction').style.left = off > 0 ? '8%' : '92%'
   const cue = foe.attack
-    ? foe.attack.kind === 'frost'
-      ? 'Frost lance'
-      : foe.attack.kind === 'bolt'
-        ? 'Crossbow'
-        : foe.attack.kind === 'skill'
+    ? foe.attack.kind === 'astral'
+      ? 'Astral fire'
+      : foe.attack.kind === 'frost'
+        ? 'Frost lance'
+        : foe.attack.kind === 'bolt'
+          ? 'Crossbow'
+          : foe.attack.kind === 'skill'
+            ? foe.stats.skill
+            : (foe.attack.kind === 'heavy' ? 'Heavy ' : '') + cutName(foe.attack.cut)
+    : foe.ward > 0.1
+      ? 'Recovering'
+      : foe.guard
+        ? 'Guarding'
+        : foe.buff
           ? foe.stats.skill
-          : (foe.attack.kind === 'heavy' ? 'Heavy ' : '') + cutName(foe.attack.cut)
-    : foe.guard
-      ? 'Guarding'
-      : foe.buff
-        ? foe.stats.skill
-        : foe.stun
-          ? 'Staggered'
-          : ''
-  text('cue', visible ? cue : '')
+          : foe.stun
+            ? 'Staggered'
+            : ''
+  const response = !foe.attack
+    ? ''
+    : foe.attack.pierce || ['astral', 'frost', 'bolt'].includes(foe.attack.kind)
+      ? ' · Dodge'
+      : foe.attack.cut === 'low'
+        ? ' · Guard low'
+        : ' · Guard'
+  text('cue', visible ? cue + response : '')
+  $('cue').style.setProperty(
+    '--wind',
+    foe.attack ? Math.min(1, foe.attack.elapsed / foe.attack.wind / 0.8) : 0,
+  )
   $('cue').className = foe.attack ? 'warn' : ''
   if (flashUntil < now) text('feedback', '')
+  const cast = me.t === 'q' && dist > 2.75 && !me.load && !me.pierce
   const reach = dist <= me.stats.reach || (me.t === 'b' && !me.load)
   const effect = me.ice
     ? 'Rooted'
@@ -841,15 +959,21 @@ function meters(now) {
     ? 'Stunned'
     : me.guard
       ? 'Guarding'
-      : me.buff
-        ? me.stats.skill
-        : charging
-          ? (now - charging > 360 ? 'Heavy ' : '') + cutName(gesture())
-          : me.t === 'b' && me.load && dist > 1.52
-            ? 'Reloading'
-            : reach
-              ? 'In reach'
-              : 'Close distance'
+      : me.recover > 0.32
+        ? 'Recovering'
+        : me.buff
+          ? me.stats.skill
+          : charging
+            ? cast && now - charging >= 360
+              ? 'Astral fire'
+              : (now - charging > 360 ? 'Heavy ' : '') + cutName(gesture())
+            : cast
+              ? 'Hold strike to cast'
+              : me.t === 'b' && me.load && dist > 1.52
+                ? 'Reloading'
+                : reach
+                  ? 'In reach'
+                  : 'Close distance'
   text('reach', state + ' · ' + dist.toFixed(1) + ' m')
   text(
     'ability',
@@ -858,7 +982,37 @@ function meters(now) {
   $('ability').classList.toggle('dim', !!me.cool)
   text('support', me.assist >= 0 ? (touch ? '' : 'Q  ') + 'Bishop · ' + square(me.assist) : '')
 }
+function badges() {
+  const layer = $('badges')
+  if (!layer) return
+  if (!layer.children.length) {
+    layer.innerHTML = arena.watchers
+      .map(
+        ({ index }) =>
+          `<span class="insignia ${side(game.board[index])} ${selected === index ? 'chosen' : ''}" aria-label="${label(game.board[index])} ${square(index)}">${figure(game.board[index])}</span>`,
+      )
+      .join('')
+  }
+  arena.badges().forEach(({ index, x, y }, i) => {
+    const badge = layer.children[i]
+    badge.style.left = x + '%'
+    badge.style.top = y + '%'
+    badge.classList.toggle('chosen', selected === index)
+  })
+}
 function markers() {
+  if (game.field) badges()
+  if (game.turn !== game.player || travel) return
+  if (game.field) {
+    const list = arena.labels()
+    $('markers').innerHTML = list
+      .map(
+        (t) =>
+          `<button class="destination ${t.piece ? 'opp' : ''}" data-act="square:${t.i}" style="left:${t.left}%;top:${t.top}%" aria-label="${t.piece ? 'Duel' : 'Move'} ${square(t.i)}">${square(t.i)}</button>`,
+      )
+      .join('')
+    return
+  }
   const list = arena.labels().sort((a, b) => b.depth - a.depth)
   // Destinations along the same file can project to nearly identical pixels.
   const gap = (100 * (innerWidth < 760 ? 25 : 34)) / innerHeight
@@ -904,7 +1058,7 @@ const held = {}
 function loop(now) {
   if (phase !== 'view' && phase !== 'duel') return
   if (!panel) {
-    const delta = Math.min(Math.max((now - previous) / 1000, 0), 0.42)
+    const delta = Math.min(Math.max((now - previous) / 1000, 0), 0.12)
     const forward = Number(!!keys.KeyW) - Number(!!keys.KeyS) + (pad?.y || 0)
     const right = Number(!!keys.KeyD) - Number(!!keys.KeyA) + (pad?.x || 0)
     const dx = (Number(!!keys.ArrowRight) - Number(!!keys.ArrowLeft)) * delta * 2.55
@@ -937,9 +1091,30 @@ function loop(now) {
       }
       one = noKeys()
       meters(now)
-      const fall = duel.done ? Math.min((now - finishTime) / 455, 1) : 0
+      const fall = duel.done ? Math.min((now - finishTime) / 800, 1) : 0
       arena.draw(duel, view, now / 1000, settings, fall)
-      if (duel.done && now - finishTime > 515) report()
+      if (duel.done && now - finishTime > 1150) report()
+    } else if (travel) {
+      travel.elapsed += Math.min(delta, 0.1)
+      const t = Math.min(1, travel.elapsed / 0.64)
+      arena.move(travel, t * t * (3 - 2 * t), view)
+      arena.draw(null, view, now / 1000, settings)
+      if (game.field) badges()
+      if (t === 1) {
+        const { from, to } = travel
+        travel = null
+        return finishMove({ from, to }, true)
+      }
+    } else if (game.turn !== game.player && now >= aiDue) {
+      playMove(chooseMove(game))
+      if (!travel) return
+    } else if (game.field) {
+      // No camera motion in the overview. Keep idle sentries alive without
+      // spinning a full render loop on mobile while the player plans.
+      if (settings.motion && now - (view.lastFrame || 0) > 80) {
+        view.lastFrame = now
+        arena.draw(null, view, now / 1000, settings)
+      }
     } else {
       view.walking = Math.min(1, Math.hypot(forward, right))
       const oldStep = Math.floor(view.step / Math.PI)
@@ -1002,11 +1177,13 @@ function strike() {
   }
 }
 function cycle() {
-  const available = game.board.map((p, i) => (side(p) === game.player ? i : -1)).filter((i) => i !== -1)
+  if (travel || game.turn !== game.player) return
+  const available = [...new Set(moves(game.board, game.player).map((m) => m.from))]
   selected = available[(available.indexOf(selected) + 1) % available.length]
   enter(false)
 }
 function changeMap() {
+  if (travel) return
   if (phase === 'view') {
     game.pov = false
     save()
@@ -1077,13 +1254,21 @@ function clickAction(act) {
       prefs()
       break
     case 'start':
-      begin({ ...newGame(setup.player, setup.level, setup.layout, setup.realm), pov: setup.pov })
+      begin({
+        ...newGame(setup.player, setup.level, setup.layout, setup.realm),
+        pov: !!setup.pov,
+        field: setup.pov === 'field',
+      })
       break
     case 'continue':
       begin(structuredClone(saved))
       break
     case 'again':
-      begin({ ...newGame(game.player, game.level, game.layout, game.realm), pov: game.pov })
+      begin({
+        ...newGame(game.player, game.level, game.layout, game.realm),
+        pov: game.pov,
+        field: game.field,
+      })
       break
     case 'train':
     case 'rematch':
@@ -1097,13 +1282,14 @@ function clickAction(act) {
     case 'view':
       enter(false)
       break
-    case 'fallback':
-      game.pov = false
-      save()
-      map()
+    case 'basic':
+      skipLoad()
       break
-    case 'retry':
-      enter(true)
+    case 'camera':
+      if (!travel) {
+        game.field = !game.field
+        enter(false)
+      }
       break
     case 'map':
       changeMap()
@@ -1160,7 +1346,8 @@ document.addEventListener('fullscreenchange', () => {
 window.addEventListener('resize', () => {
   if (['view', 'duel'].includes(phase)) {
     arena.resize(settings)
-    if (panel) arena.draw(duel, view, performance.now() / 1000, settings)
+    if (phase === 'view' || panel) arena.draw(duel, view, performance.now() / 1000, settings)
+    if (phase === 'view') markers()
   }
 })
 window.addEventListener('blur', () => {
@@ -1193,7 +1380,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'Space' || k === 'Tab' || k.startsWith('Arrow')) e.preventDefault()
   keys[k] = true
   if (phase === 'view') {
-    if (k === 'KeyE' && aimTarget >= 0) choose(aimTarget)
+    if (!game.field && k === 'KeyE' && aimTarget >= 0) choose(aimTarget)
     if (k === 'KeyF') cycle()
     return
   }
@@ -1235,6 +1422,27 @@ document.addEventListener('pointerdown', (e) => {
     return
   }
   if (e.target.id !== 'look') return
+  if (phase === 'view' && game.field) {
+    if (travel || game.turn !== game.player) return
+    if (fieldDrag !== null || e.button !== 0) return
+    const i = arena.pick(e.clientX, e.clientY)
+    if (i < 0) return
+    if (side(game.board[i]) === game.player) {
+      selected = i
+      view.index = i
+      arena.select(game, i, targets(game.board, i))
+      $('markers').replaceChildren()
+      markers()
+      ui.querySelector('.portrait').innerHTML =
+        figure(game.board[i]) + '<span>' + label(game.board[i]) + ' · ' + square(i) + '</span>'
+      $('moveHint').textContent = targets(game.board, i).length
+        ? 'Drag onto a ring or tap it to move'
+        : 'No moves here · Choose another fighter'
+      fieldDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      e.target.setPointerCapture(e.pointerId)
+    } else choose(i)
+    return
+  }
   if (e.pointerType === 'mouse' && phase === 'duel') {
     if (e.button === 0) startStrike(e)
     if (e.button === 2) mouseGuard = one.tap = true
@@ -1254,6 +1462,15 @@ document.addEventListener('mouseup', (e) => {
   if (e.button === 0 && phase === 'duel') strike()
 })
 function endPointer(e) {
+  if (fieldDrag?.id === e.pointerId) {
+    fieldDrag = null
+    $('carried')?.remove()
+    ui.querySelector('.dropping')?.classList.remove('dropping')
+    if (e.type === 'pointerup') {
+      const i = arena.pick(e.clientX, e.clientY)
+      if (targets(game.board, selected).includes(i)) choose(i)
+    }
+  }
   if (pad?.id === e.pointerId) {
     pad = null
     if ($('knob')) $('knob').style.transform = ''
@@ -1274,6 +1491,22 @@ document.addEventListener('pointercancel', (e) => {
 document.addEventListener('pointerup', endPointer)
 document.addEventListener('pointermove', (e) => {
   if (panel || !['duel', 'view'].includes(phase)) return
+  if (fieldDrag?.id === e.pointerId) {
+    if (!$('carried') && Math.hypot(fieldDrag.x - e.clientX, fieldDrag.y - e.clientY) > 7) {
+      const badge = ui.querySelector('.insignia.chosen').cloneNode(true)
+      badge.id = 'carried'
+      badge.setAttribute('aria-hidden', 'true')
+      $('badges').append(badge)
+    }
+    if ($('carried')) {
+      $('carried').style.left = e.clientX + 'px'
+      $('carried').style.top = e.clientY + 'px'
+      const index = arena.pick(e.clientX, e.clientY)
+      for (const button of $('markers').children)
+        button.classList.toggle('dropping', button.dataset.act === 'square:' + index)
+    }
+    return
+  }
   const scale = settings.sensitivity * 0.000052
   if (charging && e.pointerId === strikePointer) {
     if (document.pointerLockElement) {
