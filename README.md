@@ -4,7 +4,7 @@ An original single-player game of first-person battle chess. Command either army
 
 ## Play
 
-Press **Run** in Loop. For a quick start, pick **Gauntlet** and play the queen. Tap **Cast** or left-click to send astral fire across the courtyard. Blink sideways with **Veil step** to recharge, then fire a piercing shot. Watch for the enemy wind-up and tap Guard just before impact.
+Press **Run** in Loop (http://vybloop.com/). For a quick start, pick **Gauntlet** and play the queen. Tap **Cast** or left-click to send astral fire across the courtyard. Blink sideways with **Veil step** to recharge, then fire a piercing shot. Watch for the enemy wind-up and tap Guard just before impact.
 
 - **Gauntlet** gives you two lives to beat six increasingly difficult rivals across three arenas. Parries, chains and quick wins increase your score.
 - **Duel practice** lets you play either side of any pairing on d5. Try a pawn against a rook. Step sideways to clear the bishop’s line, call the shot and close with the spear.
