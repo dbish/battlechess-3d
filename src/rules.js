@@ -11,12 +11,24 @@ export const label = (p) => color(side(p)) + ' ' + names[p.toLowerCase()]
 export const asSide = (p, s) => (s === 'w' ? p.toUpperCase() : p.toLowerCase())
 const start = 'rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR'
 const position = (g) => g.board.map((p) => p || '.').join('') + g.turn
-export function newGame(player = 'w', level = 1) {
+export function newGame(player = 'w', level = 1, layout = 'classic', realm = 'court') {
+  const board = Array.from(start, (p) => (p === '.' ? '' : p))
+  // Keep the same coordinate system for every layout. A null cell is impassable.
+  if (layout === 'rush') {
+    board.fill(null)
+    const rows = ['rnbqkr', 'pppppp', '......', '......', 'PPPPPP', 'RNBQKR']
+    rows.forEach((line, y) => [...line].forEach((p, x) => (board[9 + y * 8 + x] = p === '.' ? '' : p)))
+  }
+  if (layout === 'rift') {
+    for (const i of [18, 29, 34, 45]) board[i] = null
+  }
   const g = {
     player,
     level,
     turn: 'w',
-    board: Array.from(start, (p) => (p === '.' ? '' : p)),
+    board,
+    layout,
+    realm,
     log: [],
     seen: {},
     pending: null,
@@ -25,7 +37,7 @@ export function newGame(player = 'w', level = 1) {
   g.seen[position(g)] = 1
   return g
 }
-export function training(a, b, defend, level, open) {
+export function training(a, b, defend, level, open, realm = 'court') {
   const g = newGame(defend ? 'b' : 'w', level)
   g.board.fill('')
   if (a !== 'k') g.board[56] = 'K'
@@ -34,7 +46,8 @@ export function training(a, b, defend, level, open) {
   if (!open) g.board[45] = 'P'
   g.board[36] = a.toUpperCase()
   g.board[27] = b
-  g.practice = { a, b, defend, level, open }
+  g.realm = realm
+  g.practice = { a, b, defend, level, open, realm }
   g.pending = { from: 36, to: 27 }
   return g
 }
@@ -59,7 +72,7 @@ const jumps = diag.flatMap(([x, y]) => [
 export function targets(board, i, attacksOnly = false) {
   const p = board[i],
     s = side(p),
-    t = p.toLowerCase(),
+    t = p?.toLowerCase(),
     out = []
   if (!p) return out
   const x = file(i),
@@ -67,6 +80,7 @@ export function targets(board, i, attacksOnly = false) {
   function test(dx, dy) {
     if (x + dx < 0 || x + dx > 7 || y + dy < 0 || y + dy > 7) return false
     const j = i + dy * 8 + dx
+    if (board[j] === null) return false
     if (attacksOnly || side(board[j]) !== s) out.push(j)
     return !board[j]
   }
@@ -110,14 +124,17 @@ export function support(board, { from, to }, s) {
   b[from] = b[to] = ''
   return b.findIndex((p, i) => p === asSide('b', s) && targets(b, i).includes(to))
 }
-export const promotes = (p, to) => p.toLowerCase() === 'p' && (rank(to) === 0 || rank(to) === 7)
+export const promotes = (p, to, board) => {
+  const edge = board?.[0] === null ? 1 : 0
+  return p.toLowerCase() === 'p' && (rank(to) === edge || rank(to) === 7 - edge)
+}
 export function resolve(game, move, win = true, promotion = 'q') {
   const { from, to } = move,
     { board, turn } = game
   const attacker = board[from],
     defender = board[to]
   const lost = win ? defender : attacker
-  const upgrade = win && promotes(attacker, to)
+  const upgrade = win && promotes(attacker, to, board)
   if (win) board[to] = upgrade ? asSide(promotion, turn) : attacker
   board[from] = ''
   game.log.push({ from, to, attacker, defender, lost, win, upgrade: upgrade ? board[to] : '' })
@@ -148,10 +165,10 @@ export function chooseMove({ board, turn, level, log }) {
   for (const m of options) {
     const { from, to } = m,
       p = board[from],
-      t = p.toLowerCase(),
+      t = p?.toLowerCase(),
       victim = board[to]
     const future = board.slice()
-    future[to] = promotes(p, to) ? asSide('q', turn) : p
+    future[to] = promotes(p, to, board) ? asSide('q', turn) : p
     future[from] = ''
     const attacked = danger(future, turn)
     const guarded = danger(future, enemy(turn))
@@ -165,7 +182,7 @@ export function chooseMove({ board, turn, level, log }) {
     if (exposed.has(from) && !attacked.has(to)) score += worth(p) * risks[level] * 0.72
     if (attacked.has(t === 'k' ? to : king)) score -= 18 * level
     if (guarded.has(theirKing)) score += 2.2
-    if (promotes(p, to)) score += 7
+    if (promotes(p, to, board)) score += 7
     if (t === 'p') score += 0.21 * (turn === 'w' ? 6 - rank(to) : rank(to) - 1)
     if (t === 'n' || t === 'b') score += 0.08 * targets(future, to).length
     if (log.at(-2)?.from === to && log.at(-2)?.to === from) score -= 2

@@ -82,7 +82,7 @@ svg {
       transparent 68%
     ),
     linear-gradient(0deg, #0c0d10ad, transparent 29%, transparent 81%, #0c0c1066),
-    url(../concept/pawn.png) 58% 50% / cover no-repeat;
+    url(/assets/cover.webp) 58% 50% / cover no-repeat;
   overflow: hidden;
 }
 #home:before {
@@ -327,7 +327,7 @@ h1 span:first-child {
   #home {
     background:
       linear-gradient(0deg, #080c10fa 1%, #090c11eb 30%, #0a0e1480 60%, #03060826 90%),
-      url(../concept/pawn.png) 69% 50% / cover;
+      url(/assets/cover.webp) 69% 50% / cover;
   }
   .menu {
     left: 50%;
@@ -355,7 +355,7 @@ h1 span:first-child {
     height: 38px;
   }
 }
-@media (max-height: 580px) {
+@media (max-height: 580px) and (min-aspect-ratio: 0.861) {
   .menu {
     width: max(235px, 37vw);
     left: 6%;
@@ -1529,5 +1529,432 @@ kbd {
   .touchButtons button {
     width: 45px;
     height: 45px;
+  }
+}
+/* Arena and board select */
+.menu {
+  gap: 4.4vh;
+}
+.menuButtons {
+  gap: 1.3vh;
+}
+.menuButtons:has([data-act='continue']) .action {
+  height: clamp(34px, 6.5vh, 69px);
+}
+.popup:is(.new, .practice) {
+  width: min(815px, 100%);
+  padding: 30px 36px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+  text-align: left;
+  margin-top: 10px;
+}
+.columns > div {
+  min-width: 0;
+}
+.columns .field {
+  margin: 16px 0 0;
+}
+.columns .switch button {
+  padding: 10px 3px;
+}
+.columns .toggle {
+  margin-top: 10px;
+}
+.popup .description,
+.arenaRule {
+  font:
+    13px/1.55 Inter,
+    sans-serif;
+  color: #d2c8ba;
+  margin: 9px 0 0;
+  min-height: 3.1em;
+}
+.arenaRule {
+  padding: 10px 0;
+  border-block: 1px solid var(--rule);
+  color: var(--gold);
+}
+.popup:is(.new, .practice) .action {
+  max-width: 364px;
+  margin: 19px auto 0;
+}
+.realms {
+  display: flex;
+  gap: 7px;
+}
+.realms button {
+  flex: 1;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 15px 2px;
+  border: 1px solid #e5cfad46;
+  font: 600 12px Inter;
+  background: linear-gradient(#91602c5e, #201d18);
+}
+.realms .ice {
+  background: linear-gradient(#246a8f85, #102235);
+  color: #aff2ff;
+}
+.realms .fire {
+  background: linear-gradient(#af411c81, #381712);
+  color: #ffc3a7;
+}
+.realms button:hover {
+  border-color: #dfbf87;
+}
+.realms button[aria-pressed='true'] {
+  box-shadow:
+    0 0 12px #f6c36930,
+    inset 0 0 14px #f6c36918;
+}
+.points {
+  font: 700 29px var(--title);
+  color: var(--gold);
+  margin-top: 18px;
+}
+.points small {
+  font: 600 14px Inter;
+  color: #b3e4aa;
+}
+.board,
+.mini span {
+  grid-template-columns: repeat(var(--cols), 1fr);
+}
+.board .gap,
+.mini .gap {
+  background: repeating-linear-gradient(135deg, #191a1e, #191a1e 5px, #0c0d0f 5px, #0c0d0f 8px);
+  box-shadow: inset 0 0 12px black;
+}
+.boardMeta {
+  margin-top: 8px;
+  color: var(--gold);
+  font-size: 12px;
+}
+[data-realm='ice'] :is(.board .white, .mini .sand) {
+  background-color: #adc9cf;
+}
+[data-realm='ice'] :is(.board .black, .mini .slate) {
+  background-color: #3c526b;
+}
+[data-realm='fire'] :is(.board .white, .mini .sand) {
+  background-color: #d6a17d;
+}
+[data-realm='fire'] :is(.board .black, .mini .slate) {
+  background-color: #573f39;
+}
+.board button.danger {
+  background-color: #a44837;
+}
+.board button.selected {
+  background-color: #ac7830;
+}
+.mini i.current {
+  background-color: #b6882e;
+}
+.mini i.duelTarget {
+  background-color: #cc4527;
+}
+#condition {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 700 15px var(--title);
+  color: #ffe2a9;
+  text-shadow:
+    0 1px 5px black,
+    0 2px 12px #0009;
+}
+#condition.frost {
+  color: #91e6ff;
+}
+#condition.burn {
+  color: #ff9760;
+}
+#condition.veil {
+  color: #e5b4ff;
+}
+.fight:has(.veil) .vignette {
+  box-shadow: inset 0 0 10vmin #ae58e788;
+}
+.fight:has(.frost) .vignette {
+  box-shadow: inset 0 0 12vmin #2faafaad;
+}
+.fight:has(.burn) .vignette {
+  box-shadow: inset 0 0 12vmin #fb5e308c;
+}
+.touchButtons [data-hold='call'] {
+  grid-row: 1;
+  grid-column: 1;
+}
+.touchButtons [data-hold='skill'] {
+  grid-row: 1;
+  grid-column: 2;
+}
+.touchButtons [data-hold='low'] {
+  grid-row: 1;
+  grid-column: 3;
+}
+.touchButtons [data-hold='dodge'] {
+  grid-row: 2;
+  grid-column: 1;
+}
+.touchButtons [data-hold='guard'] {
+  grid-row: 2;
+  grid-column: 2;
+}
+.touchButtons [data-hold='strike'] {
+  grid-row: 2;
+  grid-column: 3;
+  transform: scale(1.16);
+}
+.touchButtons {
+  gap: 10px;
+  right: max(env(safe-area-inset-right), 4vw);
+  bottom: max(8%, env(safe-area-inset-bottom));
+}
+.touchPad {
+  left: max(env(safe-area-inset-left), 4vw);
+}
+.touchButtons button {
+  background: #11161dd9;
+  border-color: #e6ca91a1;
+  box-shadow: 0 4px 10px #0006;
+  color: #fff7eb;
+  font-weight: 600;
+}
+.touchButtons button.dim {
+  background: #222731;
+  color: #a9a598;
+  opacity: 0.86;
+}
+.touchButtons button.pressed {
+  background: #cfac72;
+  color: #171007;
+}
+.touchButtons button svg {
+  pointer-events: none;
+}
+@media (max-width: 730px) {
+  .popup:is(.new, .practice) {
+    width: min(100%, 435px);
+    padding: 21px 20px;
+  }
+  .columns {
+    display: block;
+    margin-top: 0;
+  }
+  .columns .field {
+    margin-top: 11px;
+  }
+  .columns label {
+    margin-bottom: 6px;
+    font-size: 10px;
+  }
+  .realms button {
+    padding: 9px 1px;
+    gap: 5px;
+  }
+  .popup .description {
+    min-height: 0;
+    font-size: 12px;
+  }
+  .popup:is(.new, .practice) :is(.hint, .notice) {
+    font-size: 12px;
+    margin-top: 10px;
+  }
+  .columns .switch button {
+    padding: 9px 1px;
+    gap: 4px;
+  }
+  .columns .pieces button {
+    min-height: 44px;
+  }
+  .boardMeta {
+    display: none;
+  }
+  .touchButtons {
+    bottom: 14%;
+  }
+  .readiness {
+    bottom: max(2.5%, env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .popup:is(.new, .practice, .ready) {
+    padding: 13px 24px;
+  }
+  .popup:is(.new, .practice) {
+    width: 100%;
+    max-width: 760px;
+  }
+  .columns {
+    display: grid;
+    gap: 18px;
+    margin-top: 1px;
+  }
+  .columns .field {
+    margin: 7px 0 0;
+  }
+  .columns .switch button,
+  .columns .pieces button {
+    padding: 4px 1px;
+    min-height: 36px;
+    font-size: 11px;
+  }
+  .columns .pieces .fig {
+    width: 30px;
+  }
+  .columns .field label,
+  .eyebrow {
+    font-size: 9px;
+    margin-bottom: 4px;
+  }
+  .columns .toggle {
+    margin-top: 2px;
+    min-height: 32px;
+    font-size: 12px;
+  }
+  .realms button {
+    padding: 7px 0;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .realms svg {
+    width: 19px;
+    height: 19px;
+  }
+  .popup .description,
+  .popup .hint,
+  .popup .notice,
+  .arenaRule {
+    font-size: 11px;
+    margin-top: 5px;
+    line-height: 1.35;
+    min-height: 0;
+  }
+  .popup :is(h2) {
+    font-size: 22px;
+  }
+  .popup:is(.new, .practice, .ready, .report, .pause, .arcade) .action {
+    height: 40px;
+    margin: 9px auto 0;
+  }
+  .popup.ready p {
+    margin: 5px 0;
+  }
+  .duelkeys,
+  .instructions {
+    font-size: 10px;
+    margin: 9px 0 0;
+  }
+  .ready .arenaRule {
+    padding: 6px 0;
+  }
+  .menu {
+    font-size: 10vh;
+    gap: 3vh;
+  }
+  .menuButtons {
+    gap: 5px;
+  }
+  .menuButtons:has([data-act='continue']) .action {
+    height: 9vh;
+  }
+  .touchButtons {
+    bottom: 7%;
+  }
+  .boardMeta {
+    display: none;
+  }
+  #condition {
+    font-size: 12px;
+  }
+  .pauseBtn {
+    top: 2%;
+    right: max(2%, env(safe-area-inset-right));
+  }
+}
+@media (max-width: 365px) {
+  .touchButtons {
+    gap: 7px;
+  }
+  .touchButtons button {
+    width: 48px;
+    height: 48px;
+  }
+  .touchPad {
+    left: 3%;
+  }
+  .touchButtons [data-hold='strike'] {
+    transform: scale(1.1);
+  }
+  .menu {
+    bottom: 4%;
+    font-size: 14vw;
+  }
+}
+
+#overlay:not(:empty) {
+  z-index: 5;
+}
+.guardMeter {
+  height: 3px;
+  margin-top: 4px;
+  background: #191819b0;
+  box-shadow: 0 1px 3px #12141d80;
+}
+.guardMeter i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: right;
+}
+#stamina {
+  transform-origin: left;
+}
+:is(.energy, .guardMeter) i.depleted {
+  background: #ff6635;
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  #condition {
+    top: 16%;
+    white-space: nowrap;
+  }
+  .shade {
+    padding: 8px max(10px, env(safe-area-inset-right), env(safe-area-inset-left));
+  }
+}
+@media (max-width: 400px) and (orientation: portrait) {
+  .menuButtons {
+    width: 100%;
+  }
+  .menuButtons .action {
+    gap: 7px;
+    letter-spacing: 0.055em;
+  }
+  .menuButtons:has([data-act='continue']) .action {
+    height: clamp(42px, 6.5vh, 54px);
+  }
+  .tagline {
+    letter-spacing: 0.17em;
+  }
+}
+@media (max-height: 530px) and (max-aspect-ratio: 0.86) {
+  .menu {
+    font-size: min(13vw, 8vh);
+    bottom: 3%;
+    gap: 2vh;
+  }
+  .menuButtons {
+    gap: 5px;
+  }
+  .menu .menuButtons .action {
+    height: clamp(34px, 8.4vh, 44px);
   }
 }

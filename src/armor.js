@@ -18,12 +18,19 @@ export function box(g, m, x, y, z, a, b, c) {
   return mesh(g, new T.BoxGeometry(a, b, c), m, x, y, z)
 }
 function ball(g, m, x, y, z, a, b = a, c = a) {
-  const v = mesh(g, new T.SphereGeometry(1, 14, 10), m, x, y, z)
+  const v = mesh(
+    g,
+    new T.SphereGeometry(1, m.userData.lite ? 8 : 14, m.userData.lite ? 6 : 10),
+    m,
+    x,
+    y,
+    z,
+  )
   v.scale.set(a, b, c)
   return v
 }
 export function tube(g, m, x, y, z, top, bot, h, n = 16) {
-  return mesh(g, new T.CylinderGeometry(top, bot, h, n), m, x, y, z)
+  return mesh(g, new T.CylinderGeometry(top, bot, h, m.userData.lite ? Math.min(n, 10) : n), m, x, y, z)
 }
 function panel(g, m, points, d, z, bevel = 0.005) {
   const shape = new T.Shape(points.map(([x, y]) => new T.Vector2(x, y)))
@@ -470,7 +477,7 @@ function stroke(f) {
   const progress = f?.attack ? f.attack.elapsed / f.attack.wind : 0
   const drive = T.MathUtils.smoothstep(progress, 0.62, 1)
   const wind = T.MathUtils.smoothstep(progress, 0, 0.57) * (1 - drive)
-  const hit = f?.recover ? T.MathUtils.smoothstep(f.recover, 0, 0.46) : drive
+  const hit = f?.recover ? T.MathUtils.smoothstep(f.recover, 0, f.last === 'heavy' ? 0.4 : 0.24) : drive
   return { hit, wind }
 }
 function knife(g, p) {
@@ -531,21 +538,25 @@ export function actor(piece, p) {
     const block = !!(f?.guard || f?.buff),
       stun = (f?.stun || 0) > 0
     const crouch = f?.low ? 1 : 0
+    const recoil = (f?.flash || 0) / 0.35
+    const dir = f?.cut === 'left' ? -1 : 1
     hip.position.y =
       0.956 -
       0.31 * crouch +
       0.008 * Math.sin(time * 2) -
       0.036 * walk * Math.abs(Math.sin(step)) -
       0.76 * fall
-    hip.rotation.x = -fall * 1.45
+    hip.rotation.x = -fall * 1.45 - recoil * 0.13
+    hip.rotation.z = 0.026 * Math.sin(step) * walk + recoil * 0.14
     trunk.rotation.x = 0.093 + crouch * 0.293 + (stun ? -0.258 : 0) + hit * 0.149
-    trunk.rotation.y = -0.16 - swing * 0.37 + hit * 0.67
+    trunk.rotation.y = -0.16 - swing * 0.37 * dir + hit * 0.67 * dir
     for (const { i, g, elbow, hand, thigh, knee } of limbs) {
       const stride = i * Math.sin(step) * walk
       thigh.rotation.set(-0.2 - 0.71 * crouch + 0.44 * stride + i * 0.136, 0, 0.153 * i)
       knee.rotation.x = 0.35 + 1.32 * crouch + Math.max(0, -stride * 0.55)
       const sword = i === -1
-      const offHand = (t === 'b' && f?.last !== 'bolt') || (t === 'r' && f?.last === 'skill')
+      const offHand =
+        (t === 'b' && !['bolt', 'frost'].includes(f?.last)) || (t === 'r' && f?.last === 'skill')
       const forward = sword !== offHand ? hit : block && !sword ? 1 : 0
       g.rotation.z = i * (0.23 + (sword ? swing * 0.82 : 0))
       g.rotation.x = -0.192 - forward * 1.026 + (sword ? -0.455 * swing : 0) + stride * 0.199
@@ -561,6 +572,12 @@ export function actor(piece, p) {
       hand.rotation.z = sword ? 0.18 - swing * 0.53 + hit * 0.14 : 0
       g.position.x = i * (t === 'r' ? 0.342 : 0.297) - i * forward * 0.176
       g.position.z = 0.035 + forward * 0.135
+      g.position.y = 0.387 - (f?.cut === 'low' ? 0.235 : 0) * forward
+      if (sword) {
+        if (f?.cut === 'left') hand.rotation.z += swing * 1.35 - hit * 0.54
+        if (f?.cut === 'over') g.rotation.x -= swing * 0.91
+        if (f?.cut === 'low') hand.rotation.x += 0.27 * hit
+      }
     }
   }
   pose(null, 0)
@@ -597,7 +614,10 @@ export function hands(t, p) {
     const guard = f?.guard || f?.buff ? 1 : 0
 
     const sway = Math.sin(time * 2) * 0.008 + motion * Math.sin(f?.step || 0)
-    const w = Math.min(1, aspect * 0.88)
+    const handSize = Math.min(1, 0.55 + aspect * 0.5)
+    right.scale.setScalar(handSize)
+    left.scale.setScalar(handSize)
+    const w = Math.min(1, aspect * 0.94)
     const bow = t === 'b' && !f?.load
     right.position.set(
       (-(bow ? 0.16 : 0.338) + strike * 0.235 - wind * 0.047 + guard * 0.054) * w + sway,
@@ -610,6 +630,16 @@ export function hands(t, p) {
       ranged ? -0.009 : 0.21 + wind * 0.53 - strike * 0.87 - guard * 0.69,
       'YXZ',
     )
+    const dir = f?.cut === 'left' ? -1 : 1
+    if (f?.cut === 'right' || f?.cut === 'left') {
+      right.position.x += dir * w * (0.17 * strike - 0.08 * wind)
+      right.rotation.y += dir * (0.55 * strike - 0.44 * wind)
+    }
+    if (f?.cut === 'low') {
+      right.position.y -= 0.18 * strike
+      right.rotation.x += strike * 0.4
+    }
+    if (f?.cut === 'thrust' && strike) right.rotation.x += strike * (1.5 - right.rotation.x)
     left.position.set(
       ((t === 'r' ? 0.603 : 0.513) - guard * 0.379) * w + sway,
       -0.39 + sway + guard * 0.238 - (t === 'r' ? 0.22 : 0),
@@ -618,9 +648,10 @@ export function hands(t, p) {
     left.rotation.set(0.09, -0.415 + guard * 0.28, 0.06)
     if (!'prk'.includes(t)) left.position.set(0.323 * w, -0.355 + sway + guard * 0.143, 0.49)
     if (t === 'b') {
-      const stab = f?.last !== 'bolt' ? strike : 0
+      const stab = !['bolt', 'frost'].includes(f?.last) ? strike : 0
       left.position.set((0.319 - stab * 0.253) * w, -0.296 + sway + stab * 0.24, 0.509 + stab * 0.373)
       left.rotation.set(0.89 + stab * 0.55, -0.04, -0.18)
+      if (f?.last === 'frost') left.rotation.x -= 0.45 * wind
       right.position.y -= stab * 0.34
     }
     for (const { h, arm, i } of cuffs) {

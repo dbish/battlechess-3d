@@ -4,9 +4,27 @@ An original single-player game of first-person battle chess. Command either army
 
 ## Play
 
-Press **Run** in Loop. Choose **Play match** for a full game, or **Duel practice** to play either side of any pairing on d5. Start with the white pawn against the black rook. Step sideways to clear the bishop’s line, call the shot and close with the spear.
+Press **Run** in Loop. For a quick start, pick **Gauntlet** and play the queen. Move toward your opponent, blink through their guard with **Veil step**, then swipe up on Strike for a thrust. Watch for the enemy wind-up and tap Guard just before impact.
 
-A desktop browser with WebGL 2 and hardware acceleration is recommended. The title illustration and the [original design study](concept/README.md) show the visual target. The game itself uses real-time Three.js geometry, joint animation and a compact combat simulation. It has one courtyard and a computer opponent. It does not include online multiplayer, motion capture or a native Unreal build.
+- **Gauntlet** gives you two lives to beat six increasingly difficult rivals across three arenas. Parries, chains and quick wins increase your score.
+- **Duel practice** lets you play either side of any pairing on d5. Try a pawn against a rook. Step sideways to clear the bishop’s line, call the shot and close with the spear.
+- **Play match** lets you choose an army, opponent difficulty, starting view, arena and board independently.
+
+Use a WebGL 2 browser with hardware acceleration. Landscape gives the widest view on phones. The game scales its render resolution with the frame rate. Try Low graphics on older devices. The [design study](concept/README.md) and title illustration show the art direction. The playable game uses procedural Three.js models and joint animation.
+
+### Boards and arenas
+
+| Board | Movement |
+| --- | --- |
+| Classic | Full armies on an 8 × 8 board |
+| Skirmish | Twelve fighters per side on b2 through g7. Pawns move one step and promote on the far playable rank |
+| Fracture | Four chasms interrupt attacks, movement and bishop support. Knights can leap across them |
+
+| Arena | Duel rule |
+| --- | --- |
+| Highcourt | Open courtyard with no terrain effects |
+| Frostveil | Cross the blue rune to recover skill cooldown and stamina. The rune moves after use |
+| Cinderfall | Stay inside the shrinking fire ring to avoid draining stamina |
 
 ### On your turn
 
@@ -27,16 +45,29 @@ Pieces move as in chess with two exceptions to special moves. There is no castli
 | Call a supporting bishop | Q |
 | Pause | P or Escape |
 
-On touch devices, move with the left pad, drag to look and use the combat buttons. Facing assistance, camera motion, graphics, field of view, sensitivity and audio are adjustable.
+On touch devices, steer with the left pad and drag the right side to look. Use the buttons to fight. Facing assistance, camera motion, graphics, field of view, sensitivity and audio are adjustable.
 
-Win with two clean hits, or by leading after 15 seconds. The defender wins ties. The loser is removed and the winner holds the square. A bishop on an open diagonal can fire once per side. The bolt can stun either fighter. A shield can block it and ducking can evade it.
+- Swipe the Strike button or drag the mouse with the left button held. Swipe up to thrust, down for a low sweep, or sideways for a slash from either side. Release to attack. Holding for 0.36 seconds adds weight and drains extra guard.
+- Guard early in a wind-up to feint. Crouch to evade a high cut or guard lower. A timed parry stuns the attacker and speeds up your counter. Land another hit within 1.2 seconds to chain. Skilled opponents read repeated cuts.
+- Watch your stamina below the crosshair and the enemy’s under their health. Use a dodge to sidestep an attack or get behind a shield.
 
-The browser keeps one active match and your preferences in local storage. Practice leaves that match intact. Continuing an unfinished duel restarts the encounter. Completed results survive a reload. Starting another full match replaces your save.
+| Fighter | Skill |
+| --- | --- |
+| Pawn | Brace punishes a foe who closes with your spear |
+| Knight | Lunge dashes in with a low sabre cut |
+| Bishop | Frost lance reloads the crossbow and roots the target. Sidestep or block it |
+| Rook | Bash charges forward and staggers the target |
+| Queen | Veil step breaks roots, blinks in your movement direction and empowers one guard-piercing strike |
+| King | Riposte counters a frontal melee strike for 1.6 seconds |
+
+Win with three clean hits, or by leading after 12 seconds. The defender wins ties. The loser is removed and the winner holds the square. A bishop on an open diagonal can fire once per side. The bolt can stun either fighter. A shield can block it and ducking can evade it.
+
+The browser keeps one active match and your preferences in local storage. Practice and Gauntlet leave that match intact. Your Gauntlet best is saved, but leaving a run ends it. Continuing an unfinished duel restarts the encounter. Completed results survive a reload. Starting another full match replaces your save.
 
 ## Development
 
-Use Node.js 22.12+ or 24. Install with `npm ci`, run locally with `npm run dev`, and run the board and duel tests with `npm test`. Run `npm run build` to bundle the static site in `dist/`, then `npm run preview` to serve it locally. Loop builds the site and serves it with nginx on the assigned port.
+Use Node.js 22.12+ or 24. Install with `npm ci`, run locally with `npm run dev`, and run the board and duel tests with `npm test`. Run `node scripts/balance.mjs` to simulate 2,916 seeded bouts across all pairings, difficulties, arenas and three control strategies. Run `npm run build` to bundle the static site in `dist/`, then `npm run preview` to serve it locally. Loop builds the site and serves it with nginx on the assigned port.
 
-The chess variant and AI live in `src/rules.js`. Combat runs independently of the renderer in `src/combat.js`. Melee attacks sweep segments against approximate body volumes, with direction and height checks for guards. The armor and stage are constructed in `src/armor.js` and `src/arena.js`. Motion is procedural. The collision volumes approximate the visible meshes.
+The chess variant and AI live in `src/rules.js`. Combat runs independently of the renderer in `src/combat.js`. Melee attacks sweep segments against approximate body volumes, with direction and height checks for guards. The armor and stage are constructed in `src/armor.js`, `src/arena.js` and `src/realms.js`. Motion is procedural. The collision volumes approximate the visible meshes.
 
 All runtime assets are served locally. The courtyard uses [Poly Haven materials and sky](public/licenses/arena.txt). The menu uses [original generated artwork](concept/art-prompts.md). OpenAI Sound supplied the shield clash and wind ambience. The game uses Three.js, Lucide, Inter, EB Garamond and Cinzel. See [license notices](public/licenses/).

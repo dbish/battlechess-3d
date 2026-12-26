@@ -10,7 +10,7 @@ export function enable(settings) {
     out.connect(ac.destination)
     levels(settings)
     const load = (name) =>
-      fetch('/assets/' + name + '.wav')
+      fetch('/assets/' + name + '.mp3')
         .then((r) => r.arrayBuffer())
         .then((b) => ac.decodeAudioData(b))
     load('court')
@@ -42,7 +42,16 @@ export function sound(kind) {
     s.start()
   }
   const noise = ['swing', 'hit', 'move', 'bow', 'miss', 'step'].includes(kind)
-  const length = kind === 'swing' ? 0.21 : kind === 'signal' ? 0.55 : kind === 'move' ? 0.125 : 0.08
+  const magic = { blink: [890, 95], freeze: [2450, 640], rune: [310, 1820] }[kind]
+  const length = magic
+    ? 0.42
+    : kind === 'swing'
+      ? 0.21
+      : kind === 'signal'
+        ? 0.55
+        : kind === 'move'
+          ? 0.125
+          : 0.08
   const gain = ac.createGain(),
     filter = ac.createBiquadFilter()
   gain.connect(out)
@@ -67,9 +76,15 @@ export function sound(kind) {
     src.connect(filter).connect(gain)
   } else {
     src = ac.createOscillator()
-    src.type = kind === 'signal' ? 'sine' : 'triangle'
-    src.frequency.setValueAtTime(kind === 'ui' ? 415 : kind === 'signal' ? 720 : 175, when)
-    src.frequency.exponentialRampToValueAtTime(kind === 'signal' ? 1320 : 54, when + length)
+    src.type = magic || kind === 'signal' ? 'sine' : 'triangle'
+    src.frequency.setValueAtTime(
+      magic ? magic[0] : kind === 'ui' ? 415 : kind === 'signal' ? 720 : 175,
+      when,
+    )
+    src.frequency.exponentialRampToValueAtTime(
+      magic ? magic[1] : kind === 'signal' ? 1320 : 54,
+      when + length,
+    )
     src.connect(gain)
   }
   src.start()

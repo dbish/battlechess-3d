@@ -117,9 +117,9 @@ test('front parry, unguarded back and timed defender advantage', () => {
   d.foe.parry = 0.15
   d.hit(d.me, d.foe, d.foe.dir, {})
   assert.ok(d.me.stun > 0)
-  assert.equal(d.foe.hp, 2)
+  assert.equal(d.foe.hp, 3)
   d.hit(d.me, d.foe, d.foe.dir + Math.PI, {})
-  assert.equal(d.foe.hp, 1)
+  assert.equal(d.foe.hp, 2)
   for (const defend of [false, true]) {
     const q = setup('n', 'r', defend)
     advance(q, 1510)
@@ -134,7 +134,7 @@ test('support can stagger either fighter but never scores a wound', () => {
     advance(d, 119)
     assert.equal(d.me.assist, -1)
     assert.ok((dodge ? d.foe : d.me).stun > 0)
-    assert.equal(d.me.hp + d.foe.hp, 4)
+    assert.equal(d.me.hp + d.foe.hp, 6)
   }
 })
 test('every pairing and role has bounded movement and a finite result', () => {
@@ -167,7 +167,141 @@ test('a blade must cross the actual body height and bearing', () => {
   assert.ok(!d.sweep(d.me, d.foe, slash, 1))
   d.me.pitch = -0.44
   assert.ok(d.sweep(d.me, d.foe, slash, 1))
-  assert.equal(d.foe.hp, 1)
+  assert.equal(d.foe.hp, 2)
   d.me.dir += Math.PI
   assert.ok(!d.sweep(d.me, d.foe, slash, 1))
+})
+
+test('skirmish limits the ranks and promotes on the last playable square', () => {
+  const g = newGame('w', 1, 'rush', 'ice')
+  assert.equal(g.board.filter(Boolean).length, 24)
+  assert.equal(g.board.filter((x) => x === null).length, 28)
+  assert.deepEqual(targets(g.board, 44), [36])
+  assert.deepEqual(targets(g.board, 0), [])
+  g.board[17] = 'P'
+  resolve(g, { from: 17, to: 10 }, true, 'r')
+  assert.equal(g.board[10], 'R')
+})
+test('fracture chasms block movement, attacks and support, knights leap across', () => {
+  const g = newGame('w', 1, 'rift')
+  const b = g.board.map((p) => (p === null ? null : ''))
+  b[9] = 'B'
+  assert.ok(!targets(b, 9).includes(27))
+  assert.equal(support(b, { from: 36, to: 27 }, 'w'), -1)
+  assert.ok(!danger(b, 'b').has(18))
+  b[9] = 'N'
+  assert.ok(targets(b, 9).includes(26))
+  b[10] = 'p'
+  assert.deepEqual(targets(b, 10), [])
+})
+test('both armies finish legal turns on every layout without occupying gaps', () => {
+  for (const layout of ['classic', 'rift', 'rush']) {
+    const g = newGame('b', 1, layout)
+    const gaps = g.board.map((p) => p === null)
+    for (let i = 0; i < 50 && !g.result; i++) {
+      const m = chooseMove(g)
+      assert.ok(targets(g.board, m.from).includes(m.to))
+      resolve(g, m)
+      assert.deepEqual(
+        g.board.map((p) => p === null),
+        gaps,
+      )
+    }
+  }
+})
+test('frost lance reloads and roots without wounding, blocked by a guard or a sidestep', () => {
+  for (const evasion of ['none', 'guard', 'step']) {
+    const d = setup('b', 'p')
+    d.me.load = 1
+    d.decide = () => ({ guard: evasion === 'guard', right: evasion === 'step' ? 1 : 0 })
+    d.step(0.01, { skill: true })
+    advance(d, 66)
+    assert.equal(d.me.load, 0)
+    assert.equal(d.foe.ice > 0, evasion === 'none')
+    assert.equal(d.foe.hp, 3)
+    if (d.foe.ice) {
+      const x = d.foe.x
+      d.decide = () => ({ forward: 1 })
+      advance(d, 45)
+      assert.equal(d.foe.x, x)
+      advance(d, 98)
+      assert.notEqual(d.foe.x, x)
+    }
+  }
+})
+test('veil step breaks roots, phases through hits and pierces once', () => {
+  const d = setup('q', 'r')
+  d.me.ice = 1
+  d.decide = () => ({ guard: true })
+  d.step(0.01, { skill: true })
+  d.hit(d.foe, d.me, d.me.dir, {})
+  assert.equal(d.me.hp, 3)
+  assert.equal(d.me.ice, 0)
+  advance(d, 20)
+  assert.ok(d.dist < 1.3)
+  d.step(0.01, { strike: 0.1, cut: 'thrust' })
+  advance(d, 55)
+  assert.equal(d.foe.hp, 2)
+  assert.equal(d.me.pierce, 0)
+  d.hit(d.me, d.foe, d.foe.dir, { height: 1.4 })
+  assert.equal(d.foe.hp, 2)
+})
+test('low sweeps slip under a standing guard but a crouched guard stops them', () => {
+  for (const low of [true, false]) {
+    const d = setup('n', 'q')
+    d.me.x = 1
+    d.me.z = 1
+    d.decide = () => ({ guard: true, low })
+    advance(d, 30)
+    d.step(0.01, { strike: 0.1, cut: 'low' })
+    advance(d, 32)
+    assert.equal(d.foe.hp, low ? 3 : 2)
+  }
+})
+test('feint from wind-up, parry on a short tap, then counter faster', () => {
+  const d = setup('n', 'q')
+  d.step(0.01, { strike: 0.1 })
+  d.step(0.01, { tap: true })
+  assert.equal(d.me.attack, null)
+  advance(d, 6)
+  assert.equal(d.me.guard, true)
+  d.hit(d.foe, d.me, d.me.dir, { height: 1.3 })
+  assert.equal(d.stats.parries, 1)
+  d.step(0.01, { strike: 0.1, cut: 'right' })
+  assert.ok(d.me.attack.wind < 0.16)
+  assert.equal(d.me.counter, 0)
+})
+test('a single queued skill, dodge or cut fires at the end of recovery', () => {
+  for (const input of [{ skill: true }, { dodge: true }, { strike: 0.4, cut: 'left' }]) {
+    const d = setup()
+    d.me.recover = 0.1
+    d.step(0.01, input)
+    advance(d, 11)
+    if (input.skill) assert.equal(d.stats.skills, 1)
+    if (input.dodge) assert.ok(d.me.dash > 0)
+    if (input.strike) {
+      assert.equal(d.me.attack.cut, 'left')
+      assert.equal(d.me.attack.kind, 'heavy')
+    }
+  }
+})
+test('arena rules change stamina, cooldowns and playable space', () => {
+  const ice = setup()
+  ice.realm = 'ice'
+  Object.assign(ice.me, { x: ice.rune.x, z: ice.rune.z, cool: 3, energy: 50 })
+  const old = { ...ice.rune }
+  advance(ice, 1)
+  assert.equal(ice.me.cool, 0)
+  assert.equal(ice.me.energy, 100)
+  assert.ok(ice.rune.wait > 0 && ice.rune.z !== old.z)
+  const fire = setup()
+  fire.realm = 'fire'
+  advance(fire, 50)
+  assert.equal(fire.me.energy, 100)
+  fire.time = 3
+  advance(fire, 50)
+  assert.ok(fire.me.burning && fire.me.energy < 80)
+  fire.me.x = fire.me.z = 1
+  advance(fire, 50)
+  assert.ok(!fire.me.burning && fire.me.energy > 85)
 })
